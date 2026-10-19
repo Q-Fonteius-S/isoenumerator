@@ -1,0 +1,79 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IsomerEnumerator · 有机构造异构体枚举器</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <h1>IsomerEnumerator</h1>
+  <p class="tagline">
+    输入碳氢分子式，枚举它全部的<strong>构造异构体</strong>，画出碳骨架、给出 SMILES 和化学描述符。
+    支持不饱和度 0（烷烃）与 1（单烯烃 + 环烷烃）。
+  </p>
+</header>
+
+<section class="controls">
+  <form id="query-form">
+    <label class="field">
+      <span>分子式</span>
+      <input id="formula" name="formula" value="C6H12" autocomplete="off"
+             placeholder="例如 C6H14" required>
+    </label>
+
+    <label class="field">
+      <span>类别</span>
+      <select id="kind" name="kind">
+        <option value="all">全部</option>
+        <option value="alkane">烷烃（无环饱和）</option>
+        <option value="alkene">单烯烃（一个 C=C）</option>
+        <option value="cycloalkane">环烷烃（一个环）</option>
+      </select>
+    </label>
+
+    <label class="field">
+      <span>最多渲染</span>
+      <input id="max-render" name="max_render" type="number" value="60" min="1" max="400">
+    </label>
+
+    <label class="field check">
+      <input id="show-hydrogens" name="show_hydrogens" type="checkbox" checked>
+      <span>标出氢原子数</span>
+    </label>
+
+    <button type="submit">枚举</button>
+  </form>
+
+  <div class="presets" id="presets"></div>
+</section>
+
+<div id="message" class="message" role="status" hidden></div>
+
+<section id="summary" class="summary" hidden>
+  <div class="summary-main">
+    <strong id="summary-formula"></strong>
+    <span id="summary-total"></span>
+    <span id="summary-breakdown"></span>
+    <span id="summary-timing"></span>
+  </div>
+  <label class="filter">
+    <span>筛选 SMILES</span>
+    <input id="filter" type="search" placeholder="例如 CC(C) 只看带支链的" autocomplete="off">
+  </label>
+</section>
+
+<main id="grid" class="grid"></main>
+
+<footer>
+  <p>
+    图形是<strong>碳骨架拓扑图</strong>，不是几何优化后的构象；键长键角只用于可读性。
+    不含立体异构（顺反 / 对映），因为构造异构体的枚举已经把课程里用到的图论知识覆盖完整了。
+  </p>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>
