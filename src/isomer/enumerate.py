@@ -2,33 +2,47 @@
 
 按不饱和度分派到不同的枚举策略：
 
-===========  =====================================  =========================
-不饱和度     结构类型                                调用
-===========  =====================================  =========================
-0            烷烃（无环、全单键）                    :func:`~isomer.trees.alkanes`
-1            单烯烃（一个 C=C、无环）                :func:`~isomer.trees.alkenes`
-1            环烷烃（一个环、全单键）                :func:`~isomer.rings.cycloalkanes`
-===========  =====================================  =========================
+===========  ============================================  ==============================
+不饱和度     结构类型                                      调用
+===========  ============================================  ==============================
+0            烷烃（无环、全单键）                           :func:`~isomer.trees.alkanes`
+1            单烯烃（一个 C=C、无环）                       :func:`~isomer.trees.alkenes`
+1            环烷烃（一个环、全单键）                       :func:`~isomer.rings.cycloalkanes`
+2            炔烃（一个 C≡C、无环）                         :func:`~isomer.trees.alkynes`
+2            二烯烃（两个 C=C、无环）                       :func:`~isomer.trees.dienes`
+2            环烯烃（一个环 + 一个 C=C）                    :func:`~isomer.rings.cycloalkenes`
+2            双环烷烃（两个环、全单键）                     :func:`~isomer.bicyclic.bicyclics`
+===========  ============================================  ==============================
 
-不饱和度 1 时两类都要枚举，因为它们是**互不重叠**的两个家族：一个把不饱和度
-用在双键上，一个用在环上。
+每个不饱和度下并列的家族互不重叠：它们把不饱和度花在双键、三键和环的不同
+组合上。不饱和度 2 时四类都要枚举（一个三键 / 两个双键 / 一环一双键 / 两环
+无多键，恰好是"1 对 π 键 + 0..2 个环"与"0 对 π 键 + 2 个环"的全部分解）。
 """
 
 from __future__ import annotations
 
+from .bicyclic import bicyclics
 from .canonical import canonical
 from .formula import Formula, FormulaError, parse
-from .rings import cycloalkanes
-from .trees import alkanes, alkenes
+from .rings import cycloalkanes, cycloalkenes
+from .trees import alkanes, alkenes, alkynes, dienes
 
 ALKANE = "alkane"
 ALKENE = "alkene"
 CYCLOALKANE = "cycloalkane"
+ALKYNE = "alkyne"
+DIENE = "diene"
+CYCLOALKENE = "cycloalkene"
+BICYCLIC = "bicyclic"
 
 KIND_LABEL = {
     ALKANE: "烷烃（无环、全单键）",
     ALKENE: "单烯烃（一个 C=C、无环）",
     CYCLOALKANE: "环烷烃（一个环、全单键）",
+    ALKYNE: "炔烃（一个 C≡C、无环）",
+    DIENE: "二烯烃（两个 C=C、无环）",
+    CYCLOALKENE: "环烯烃（一个环 + 一个 C=C）",
+    BICYCLIC: "双环烷烃（两个环、全单键）",
 }
 
 #: 碳数上限。异构体数量随 n 指数增长（烷烃 n=20 已有 366319 种），实测
@@ -116,11 +130,19 @@ def enumerate_isomers(formula, limit=SUPPORTED_MAX_CARBONS):
         )
 
     n = formula.carbons
-    if formula.unsaturation == 0:
+    unsat = formula.unsaturation
+    if unsat == 0:
         groups = [(ALKANE, [Isomer(s, ALKANE) for s in alkanes(n)])]
-    else:
+    elif unsat == 1:
         groups = [
             (ALKENE, [Isomer(s, ALKENE) for s in alkenes(n)]),
             (CYCLOALKANE, [Isomer(s, CYCLOALKANE) for s in cycloalkanes(n)]),
+        ]
+    else:
+        groups = [
+            (ALKYNE, [Isomer(s, ALKYNE) for s in alkynes(n)]),
+            (DIENE, [Isomer(s, DIENE) for s in dienes(n)]),
+            (CYCLOALKENE, [Isomer(s, CYCLOALKENE) for s in cycloalkenes(n)]),
+            (BICYCLIC, [Isomer(s, BICYCLIC) for s in bicyclics(n)]),
         ]
     return IsomerSet(formula, groups)

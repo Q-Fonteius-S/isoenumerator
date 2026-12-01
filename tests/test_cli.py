@@ -152,12 +152,32 @@ class TestSvgCommand(unittest.TestCase):
         self.assertIn("<!DOCTYPE html>", html)
         self.assertEqual(html.count("<figure>"), 5)
 
-    def test_no_hydrogens_drops_text_nodes(self):
-        _, with_h, _ = run_cli(["svg", "C4H10"])
-        _, without_h, _ = run_cli(["svg", "C4H10", "--no-hydrogens"])
-        self.assertIn("<text", with_h)
-        self.assertNotIn("<text", without_h)
-        self.assertIn("<circle", without_h)
+    def test_show_hydrogens_adds_atom_labels(self):
+        _, skeletal, _ = run_cli(["svg", "C4H10"])
+        _, labeled, _ = run_cli(["svg", "C4H10", "--show-hydrogens"])
+        self.assertNotIn("<text", skeletal)
+        self.assertNotIn("<circle", skeletal)
+        self.assertIn("<text", labeled)
+        self.assertIn("<circle", labeled)
+
+    def test_show_rs_adds_rs_labels(self):
+        _, plain, _ = run_cli(["svg", "C7H16"])
+        _, labeled, _ = run_cli(["svg", "C7H16", "--show-rs"])
+        self.assertNotIn(">R</text>", plain)
+        self.assertNotIn(">S</text>", plain)
+        self.assertTrue((">R</text>" in labeled) or (">S</text>" in labeled))
+
+    def test_show_ze_adds_ze_labels(self):
+        _, plain, _ = run_cli(["svg", "C5H10", "--kind", "alkene"])
+        _, labeled, _ = run_cli(["svg", "C5H10", "--kind", "alkene", "--show-ze"])
+        self.assertNotIn(">Z</text>", plain)
+        self.assertNotIn(">E</text>", plain)
+        self.assertTrue((">Z</text>" in labeled) or (">E</text>" in labeled))
+
+    def test_list_table_shows_stereoisomer_counts(self):
+        code, out, _ = run_cli(["list", "C7H16"])
+        self.assertEqual(code, 0)
+        self.assertIn("立体", out)
 
     def test_nothing_to_render_exits_one(self):
         code, out, _ = run_cli(["svg", "C2H4", "--kind", "cycloalkane"])
@@ -182,7 +202,7 @@ class TestErrorPaths(unittest.TestCase):
 
     CASES = {
         "H2O": "暂不支持元素 O",
-        "C6H10": "不饱和度为 2",
+        "C6H8": "不饱和度为 3",
         "CH2": "既无法成环也无法形成碳碳双键",
         "C6H13": "氢原子数不合法",
         "banana": "不是合法的元素符号",
@@ -199,11 +219,11 @@ class TestErrorPaths(unittest.TestCase):
                 self.assertIn(fragment, err)
 
     def test_error_path_is_shared_by_all_subcommands(self):
-        for argv in (["count", "C6H10"], ["svg", "C6H10"]):
+        for argv in (["count", "C6H8"], ["svg", "C6H8"]):
             with self.subTest(argv=argv):
                 code, _, err = run_cli(argv)
                 self.assertEqual(code, 2)
-                self.assertIn("不饱和度为 2", err)
+                self.assertIn("不饱和度为 3", err)
 
     def test_carbon_limit_explains_itself(self):
         code, _, err = run_cli(["list", "C20H42"])
@@ -222,7 +242,7 @@ class TestErrorPaths(unittest.TestCase):
 
     def test_unknown_kind_is_argparse_error(self):
         with self.assertRaises(SystemExit):
-            run_cli(["list", "C5H12", "--kind", "alkyne"])
+            run_cli(["list", "C5H12", "--kind", "not-a-kind"])
 
 
 class TestNoCommand(unittest.TestCase):

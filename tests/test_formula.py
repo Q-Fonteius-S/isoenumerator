@@ -28,6 +28,8 @@ class TestParseValid(unittest.TestCase):
     def test_unsaturation_values(self):
         self.assertEqual(parse("C6H14").unsaturation, 0)
         self.assertEqual(parse("C6H12").unsaturation, 1)
+        self.assertEqual(parse("C6H10").unsaturation, 2)
+        self.assertEqual(parse("C2H2").unsaturation, 2)
 
 
 class TestParseInvalid(unittest.TestCase):
@@ -38,7 +40,7 @@ class TestParseInvalid(unittest.TestCase):
         "   ": "不能为空",
         "H2O": "暂不支持元素 O",
         "C2H6O": "暂不支持元素 O",
-        "C6H10": "不饱和度为 2",
+        "C6H8": "不饱和度为 3",
         "C6H6": "不饱和度为 4",
         "CH2": "既无法成环也无法形成碳碳双键",
         "H4": "没有碳原子",

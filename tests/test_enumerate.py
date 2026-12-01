@@ -116,8 +116,9 @@ class TestLimits(unittest.TestCase):
         self.assertIn("超过上限", str(caught.exception))
 
     def test_rejects_unsupported_unsaturation(self):
+        # C6H8 不饱和度为 3（如苯），超出支持范围（0、1、2）
         with self.assertRaises(FormulaError):
-            enumerate_isomers("C6H10")
+            enumerate_isomers("C6H8")
 
     def test_rejects_heteroatom(self):
         with self.assertRaises(FormulaError):

@@ -38,10 +38,40 @@ def branch_points(skeleton):
     return [i for i, degree in enumerate(skeleton.degrees()) if degree >= 3]
 
 
+def _girth(adjacency):
+    """最短环长（围长）：对每个顶点 BFS，非树边闭合成环时更新最小值。
+
+    单环图退化为唯一的环长；双环图给出最小环（如双环[1.1.0]丁烷的两个
+    三元环 → 3）。树返回 0。BFS 里"非树边"满足两端都已发现且互不为父，
+    且只会闭合成真环：BFS 距离保证非树边不可能连到严格祖先（否则违反
+    最短性），环长 ``dist[u] + dist[v] + 1`` 恰好等于树路径 + 该边。
+    """
+    size = len(adjacency)
+    best = size + 1
+    for start in range(size):
+        distance = [-1] * size
+        parent = [-1] * size
+        distance[start] = 0
+        queue = deque([start])
+        while queue:
+            u = queue.popleft()
+            for v, _ in adjacency[u]:
+                if distance[v] < 0:
+                    distance[v] = distance[u] + 1
+                    parent[v] = u
+                    queue.append(v)
+                elif v != parent[u]:
+                    best = min(best, distance[u] + distance[v] + 1)
+    return 0 if best > size else best
+
+
 def ring_size(skeleton):
-    """环上的碳原子数；无环返回 0。"""
-    cycle = skeleton.find_cycle()
-    return 0 if cycle is None else len(cycle)
+    """环上的碳原子数；无环返回 0，双环骨架返回最小环长。"""
+    if skeleton.is_unicyclic():
+        return len(skeleton.find_cycle())
+    if skeleton.bond_count == skeleton.n + 1:
+        return _girth(skeleton.adjacency())
+    return 0
 
 
 def double_bond(skeleton):

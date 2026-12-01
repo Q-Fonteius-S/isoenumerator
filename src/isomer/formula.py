@@ -5,8 +5,9 @@
 
 * 不饱和度 0 —— 饱和无环，即烷烃，碳骨架是一棵树；
 * 不饱和度 1 —— 要么含一个碳碳双键（单烯烃），要么含一个环（环烷烃）；
-* 不饱和度 ≥2 —— 可能出现双环、三键、共轭多烯等，规范化去重需要通用的
-  图同构算法，超出当前实现范围，解析阶段就直接拒绝并说明原因。
+* 不饱和度 2 —— 炔烃、二烯烃（一个环 + 一个双键的环烯烃）、双环烷烃四类，
+  圈秩最多 2、键级最多 3，规范化去重仍然有精确算法；
+* 不饱和度 ≥3 —— 圈秩与多键的组合超出当前实现范围，解析阶段直接拒绝。
 """
 
 from __future__ import annotations
@@ -116,14 +117,18 @@ def parse(text):
 
     formula = Formula(carbons, hydrogens)
     unsat = formula.unsaturation
-    if unsat > 1:
+    if unsat > 2:
         raise FormulaError(
-            "分子式 {} 的不饱和度为 {}，超出当前支持范围（0 或 1）。"
-            "不饱和度 ≥2 时可能出现双环、三键或共轭多烯，"
-            "去重需要通用图同构算法，详见 README 的局限说明".format(raw, unsat)
+            "分子式 {} 的不饱和度为 {}，超出当前支持范围（0、1 或 2）。"
+            "不饱和度 ≥3 时圈秩与多键的组合需要通用图同构算法，"
+            "详见 README 的局限说明".format(raw, unsat)
         )
     if unsat == 1 and carbons < 2:
         raise FormulaError(
             "分子式 {} 不合法：一个碳原子既无法成环也无法形成碳碳双键".format(raw)
+        )
+    if unsat == 2 and carbons < 2:
+        raise FormulaError(
+            "分子式 {} 不合法：不饱和度为 2 至少需要两个碳原子（如 C2H2 乙炔）".format(raw)
         )
     return formula

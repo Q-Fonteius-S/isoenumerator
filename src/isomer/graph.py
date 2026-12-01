@@ -1,7 +1,7 @@
 """碳骨架的图表示与基础图算法。
 
 一个碳骨架就是一个无向图：顶点是碳原子（编号 0..n-1），边是碳碳键，
-边带一个"键级"（1 = 单键，2 = 双键）。氢原子不入图——它们由碳的四价
+边带一个"键级"（1 = 单键，2 = 双键，3 = 三键）。氢原子不入图——它们由碳的四价
 规则唯一确定，画结构和输出 SMILES 时再补上。
 
 这里刻意不用第三方图论库：课程里的邻接表、BFS、度数剥叶都是直接可实现的，
@@ -34,8 +34,8 @@ class Skeleton(object):
                 raise GraphError("键 ({}, {}) 的原子编号越界（n={}）".format(u, v, n))
             if u == v:
                 raise GraphError("不允许自环：碳原子不能与自己成键（{}）".format(u))
-            if order not in (1, 2):
-                raise GraphError("暂不支持键级 {}（只处理单键和双键）".format(order))
+            if order not in (1, 2, 3):
+                raise GraphError("暂不支持键级 {}（只处理单键、双键和三键）".format(order))
             normalized.add((min(u, v), max(u, v), order))
         self.n = n
         self.bonds = frozenset(normalized)

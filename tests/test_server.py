@@ -16,6 +16,7 @@ from urllib.error import HTTPError
 from urllib.request import Request, urlopen
 
 from isomer.formula import FormulaError
+import isomer.data as data_module
 from isomer.server import (
     HARD_MAX_RENDER,
     MAX_REQUEST_BYTES,
@@ -51,8 +52,33 @@ class TestBuildPayload(unittest.TestCase):
             self.assertTrue(item["svg"].startswith("<svg"))
             self.assertIn("longest_chain", item["descriptors"])
             self.assertIn("carbon_types", item["descriptors"])
+            self.assertGreaterEqual(item["stereoisomers"], 1)
             # 前端不用顶点坐标，留着只会白白增大响应体
             self.assertNotIn("longest_chain_vertices", item["descriptors"])
+
+    def test_show_rs_ze_toggles_stereo_labels(self):
+        """R/S 与 Z/E 标注可独立开关；关闭时任何 SVG 都不含标签。"""
+        default = build_payload("C7H16")
+        with_rs = build_payload("C7H16", show_rs=True)
+        with_ze = build_payload("C5H10", kind="alkene", show_ze=True)
+
+        def has_label(items, texts):
+            return any(
+                any(text in item["svg"] for text in texts) for item in items
+            )
+
+        rs_texts = (">R</text>", ">S</text>")
+        ze_texts = (">Z</text>", ">E</text>")
+        self.assertFalse(has_label(default["isomers"], rs_texts))
+        self.assertFalse(has_label(default["isomers"], ze_texts))
+        # 3-甲基己烷有 1 个手性中心；C7H16 里必带 R/S 标签
+        self.assertTrue(has_label(with_rs["isomers"], rs_texts))
+        # 2-戊烯是顺反立体源；C5H10 单烯烃里必带 Z/E 标签
+        self.assertTrue(has_label(with_ze["isomers"], ze_texts))
+        # 立体异构体计数：3-甲基己烷与 2,3-二甲基戊烷各 2 个
+        # （2,3-二甲基戊烷的 C2 上两个甲基 CIP 相同，只有一个手性中心）
+        counts = {item["smiles"]: item["stereoisomers"] for item in default["isomers"]}
+        self.assertEqual(sorted(counts.values()).count(2), 2)
 
     def test_kind_filter_does_not_change_total(self):
         whole = build_payload("C6H12")
@@ -78,10 +104,10 @@ class TestBuildPayload(unittest.TestCase):
         self.assertLessEqual(len(huge["isomers"]), HARD_MAX_RENDER)
 
     def test_show_hydrogens_toggles_text_nodes(self):
+        default = build_payload("C4H10", max_render=1)
         with_h = build_payload("C4H10", max_render=1, show_hydrogens=True)
-        without = build_payload("C4H10", max_render=1, show_hydrogens=False)
+        self.assertNotIn("<text", default["isomers"][0]["svg"])
         self.assertIn("<text", with_h["isomers"][0]["svg"])
-        self.assertNotIn("<text", without["isomers"][0]["svg"])
 
     def test_counts_only_lists_non_empty_families(self):
         alkane = build_payload("C6H14")["counts"]
@@ -92,13 +118,38 @@ class TestBuildPayload(unittest.TestCase):
             self.assertTrue(entry["label"])
             self.assertGreater(entry["count"], 0)
 
+    def test_compound_data_attached_when_available(self):
+        payload = build_payload("C4H10")
+        by_smiles = {item["smiles"]: item for item in payload["isomers"]}
+        for smiles in ("CCCC", "CC(C)C"):
+            self.assertIn("compound_data", by_smiles[smiles], smiles)
+            data = by_smiles[smiles]["compound_data"]
+            self.assertIn("沸点", data["properties"])
+            self.assertIn("ms", data["spectra"])
+            self.assertIn("ir", data["spectra"])
+            self.assertIn("<svg", data["spectra"]["ms"])
+        # 与数据库做闭环对照：在库的挂数据，不在库的不挂
+        # C4–C7 已被数据库全覆盖，这里用 C8H18（仅正辛烷在库）
+        payload = build_payload("C8H18")
+        known = data_module.available_smiles()
+        hits = misses = 0
+        for item in payload["isomers"]:
+            if item["smiles"] in known:
+                hits += 1
+                self.assertIn("compound_data", item, item["smiles"])
+            else:
+                misses += 1
+                self.assertNotIn("compound_data", item, item["smiles"])
+        self.assertGreater(hits, 0)
+        self.assertGreater(misses, 0)
+
     def test_rejects_bad_kind(self):
         with self.assertRaises(FormulaError):
-            build_payload("C5H12", kind="alkyne")
+            build_payload("C5H12", kind="not-a-kind")
 
     def test_rejects_bad_formula(self):
         with self.assertRaises(FormulaError):
-            build_payload("C6H10")
+            build_payload("C6H8")
 
     def test_web_carbon_limit_is_enforced(self):
         over = "C{}H{}".format(WEB_MAX_CARBONS + 1, 2 * (WEB_MAX_CARBONS + 1) + 2)
@@ -202,6 +253,8 @@ class TestHttpRoundTrip(unittest.TestCase):
         self.assertEqual(payload["formula"], "C5H12")
         self.assertEqual(payload["total"], 3)
         self.assertEqual(len(payload["isomers"]), 3)
+        # 默认键线式：不带氢数标签
+        self.assertNotIn("<text", payload["isomers"][0]["svg"])
 
     def test_enumerate_passes_options_through(self):
         status, payload = self.post(
@@ -215,8 +268,21 @@ class TestHttpRoundTrip(unittest.TestCase):
         self.assertTrue(payload["truncated"])
         self.assertNotIn("<text", payload["isomers"][0]["svg"])
 
+    def test_enumerate_passes_stereo_flags_through(self):
+        status, payload = self.post(
+            "/api/enumerate",
+            {"formula": "C7H16", "show_rs": True, "show_ze": True},
+        )
+        self.assertEqual(status, 200)
+        labelled = [item["svg"] for item in payload["isomers"]]
+        self.assertTrue(any((">R</text>" in svg) or (">S</text>" in svg)
+                            for svg in labelled))
+        # 全部渲染项的 stereoisomers 字段都在
+        self.assertTrue(all(item["stereoisomers"] >= 1
+                            for item in payload["isomers"]))
+
     def test_enumerate_bad_formula_is_400(self):
-        for formula in ("", "H2O", "C6H10", "not a formula"):
+        for formula in ("", "H2O", "C6H8", "not a formula"):
             with self.subTest(formula=formula):
                 status, payload = self.post("/api/enumerate", {"formula": formula})
                 self.assertEqual(status, 400)
@@ -229,7 +295,7 @@ class TestHttpRoundTrip(unittest.TestCase):
 
     def test_enumerate_bad_kind_is_400(self):
         status, payload = self.post("/api/enumerate",
-                                    {"formula": "C5H12", "kind": "alkyne"})
+                                    {"formula": "C5H12", "kind": "not-a-kind"})
         self.assertEqual(status, 400)
         self.assertIn("类别必须是", payload["error"])
 

@@ -20,11 +20,36 @@ import threading
 import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
+from . import complex_data
+from . import data as data_module
 from . import svg as svg_module
+from .complex_svg import (
+    FRAME_COUNT as COMPLEX_FRAME_COUNT,
+    render_isomer_frames_all as render_complex_frames,
+    render_isomers as render_complex_isomers,
+)
+from .complexes import (
+    GEOMETRIES,
+    GEOMETRY_ORDER,
+    ComplexError,
+    enumerate_complexes,
+    parse_ligand_counts,
+)
 from .descriptors import describe
-from .enumerate import ALKANE, ALKENE, CYCLOALKANE, KIND_LABEL, enumerate_isomers
+from .enumerate import (
+    ALKANE,
+    ALKENE,
+    ALKYNE,
+    BICYCLIC,
+    CYCLOALKANE,
+    CYCLOALKENE,
+    DIENE,
+    KIND_LABEL,
+    enumerate_isomers,
+)
 from .formula import FormulaError
 from .smiles import to_smiles
+from .stereo import stereoisomer_count
 
 WEB_ROOT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web"
@@ -41,7 +66,10 @@ STATIC_FILES = {
 MAX_REQUEST_BYTES = 8192
 DEFAULT_MAX_RENDER = 60
 HARD_MAX_RENDER = 400
-VALID_KINDS = ("all", ALKANE, ALKENE, CYCLOALKANE)
+VALID_KINDS = (
+    "all", ALKANE, ALKENE, ALKYNE, DIENE,
+    CYCLOALKANE, CYCLOALKENE, BICYCLIC,
+)
 
 #: 网页端的碳数上限。比 CLI 的 14 更低：C12H24 已有 5513 个异构体、
 #: 约 3.5 秒，再大浏览器渲染卡片也会卡，交互式界面没必要硬扛。
@@ -74,7 +102,7 @@ _CACHE = _Cache()
 
 
 def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
-                  show_hydrogens=True, limit=None):
+                  show_hydrogens=False, show_rs=False, show_ze=False, limit=None):
     """枚举并组装成前端要的 JSON 结构（可直接 :func:`json.dumps`）。"""
     if limit is None:
         limit = WEB_MAX_CARBONS
@@ -94,16 +122,26 @@ def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
     for index, isomer in enumerate(rendered, 1):
         info = describe(isomer.skeleton)
         info.pop("longest_chain_vertices", None)
-        items.append(
-            {
-                "index": index,
-                "kind": isomer.kind,
-                "kind_label": KIND_LABEL[isomer.kind],
-                "smiles": to_smiles(isomer.skeleton),
-                "svg": svg_module.render(isomer.skeleton, show_hydrogens),
-                "descriptors": info,
+        smiles = to_smiles(isomer.skeleton)
+        item = {
+            "index": index,
+            "kind": isomer.kind,
+            "kind_label": KIND_LABEL[isomer.kind],
+            "smiles": smiles,
+            "svg": svg_module.render(isomer.skeleton, show_hydrogens,
+                                     show_rs, show_ze),
+            "descriptors": info,
+            "stereoisomers": stereoisomer_count(isomer.skeleton),
+        }
+        record = data_module.lookup(smiles)
+        if record:
+            item["compound_data"] = {
+                "name_zh": record.get("name_zh"),
+                "name_en": record.get("name_en"),
+                "properties": data_module.property_text(record),
+                "spectra": data_module.spectra_svg(record),
             }
-        )
+        items.append(item)
     elapsed_render = time.time() - started
 
     return {
@@ -120,6 +158,38 @@ def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
         "enumerate_seconds": round(elapsed_enumerate, 3),
         "isomers": items,
     }
+
+
+def build_complex_payload(geometry, ligands_text, bidentate_text):
+    """配合物枚举 + SVG，组装成前端要的 JSON 结构。"""
+    if geometry not in GEOMETRY_ORDER:
+        raise ComplexError("未知构型 {}，可选：{}".format(
+            geometry, "、".join(GEOMETRY_ORDER)))
+    ligands = parse_ligand_counts(ligands_text or "")
+    bidentate = parse_ligand_counts(bidentate_text) if bidentate_text else {}
+    result = enumerate_complexes(geometry, ligands, bidentate)
+    result["coordination"] = GEOMETRIES[geometry]["n"]
+    svgs = render_complex_isomers(result)
+    for item, svg_text in zip(result["isomers"], svgs):
+        item["svg"] = svg_text
+    for item, item_frames in zip(result["isomers"],
+                                 render_complex_frames(result)):
+        item["frames"] = item_frames
+    result["frame_count"] = COMPLEX_FRAME_COUNT
+    result["data_cards"] = complex_data.match_cards(geometry, ligands, bidentate)
+    meta = complex_data.load().get("meta", {})
+    result["data_meta"] = {
+        "source_title": meta.get("source_title", ""),
+        "publisher": meta.get("publisher", ""),
+        "year": meta.get("year", ""),
+        "website": meta.get("website", ""),
+        "accessed": meta.get("accessed", ""),
+        "copyright": meta.get("copyright", ""),
+        "unit_cgs": meta.get("quantity", {}).get("unit_cgs", ""),
+        "unit_si": meta.get("quantity", {}).get("unit_si", ""),
+        "notes": meta.get("notes", []),
+    }
+    return result
 
 
 def _make_handler(limit):
@@ -170,7 +240,7 @@ def _make_handler(limit):
 
         def do_POST(self):
             path = self.path.split("?", 1)[0]
-            if path != "/api/enumerate":
+            if path not in ("/api/enumerate", "/api/complex"):
                 # 请求体没被读走，HTTP/1.1 长连接会把残留字节当成下一个请求
                 # 来解析，必须主动断开。下面超长的分支同理。
                 self.close_connection = True
@@ -193,17 +263,29 @@ def _make_handler(limit):
                 self._send_json(400, {"error": "请求体必须是 JSON 对象"})
                 return
             try:
-                self._send_json(
-                    200,
-                    build_payload(
-                        str(payload.get("formula", "")).strip(),
-                        kind=payload.get("kind", "all"),
-                        max_render=payload.get("max_render", DEFAULT_MAX_RENDER),
-                        show_hydrogens=bool(payload.get("show_hydrogens", True)),
-                        limit=limit,
-                    ),
-                )
-            except FormulaError as error:
+                if path == "/api/complex":
+                    self._send_json(
+                        200,
+                        build_complex_payload(
+                            str(payload.get("geometry", "")).strip(),
+                            str(payload.get("ligands", "")),
+                            str(payload.get("bidentate", "") or ""),
+                        ),
+                    )
+                else:
+                    self._send_json(
+                        200,
+                        build_payload(
+                            str(payload.get("formula", "")).strip(),
+                            kind=payload.get("kind", "all"),
+                            max_render=payload.get("max_render", DEFAULT_MAX_RENDER),
+                            show_hydrogens=bool(payload.get("show_hydrogens", False)),
+                            show_rs=bool(payload.get("show_rs", False)),
+                            show_ze=bool(payload.get("show_ze", False)),
+                            limit=limit,
+                        ),
+                    )
+            except (FormulaError, ComplexError) as error:
                 self._send_json(400, {"error": str(error)})
             except Exception as error:  # noqa: BLE001 —— 服务不能因为一个请求崩掉
                 self._send_json(500, {"error": "服务内部错误：{}".format(error)})

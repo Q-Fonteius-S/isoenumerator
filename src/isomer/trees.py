@@ -1,4 +1,4 @@
-"""烷烃（无环饱和烃）与单烯烃的枚举。
+"""烷烃（无环饱和烃）、单烯烃、二烯烃与炔烃的枚举。
 
 **为什么不直接搜边集**：n 个顶点的完全图有 C(n,2) 条边，暴力枚举子集是
 2^(n(n-1)/2)，n=10 时约 3.5×10^13，完全不可行。
@@ -175,4 +175,58 @@ def alkenes(carbons):
                 [(a, b, 2 if (a, b) == (u, v) else order) for a, b, order in bonds],
             )
             unique.setdefault(acyclic_canonical(candidate), candidate)
+    return [unique[key] for key in sorted(unique)]
+
+
+def alkynes(carbons):
+    """``CnH(2n-2)`` 中含一个碳碳三键、无环的骨架，即炔烃。
+
+    任何炔烃把三键降为单键后就是一棵度数 ≤4 的树。三键本身占 3 个价，
+    端点除三键外至多再连 1 个邻居——只有两端度数都 ≤2 的边才能升级。
+    """
+    unique = {}
+    for adjacency in _alkane_adjacencies(carbons).values():
+        degrees = [len(row) for row in adjacency]
+        bonds = bonds_from_adjacency(adjacency)
+        for target in bonds:
+            u, v = target[0], target[1]
+            if degrees[u] > 2 or degrees[v] > 2:
+                continue
+            candidate = Skeleton(
+                carbons,
+                [(a, b, 3 if (a, b) == (u, v) else order) for a, b, order in bonds],
+            )
+            unique.setdefault(acyclic_canonical(candidate), candidate)
+    return [unique[key] for key in sorted(unique)]
+
+
+def dienes(carbons):
+    """``CnH(2n-2)`` 中含两个碳碳双键、无环的骨架，即二烯烃（含累积二烯）。
+
+    同样复用烷烃骨架树，任选两条**不同的**边升级为双键。每升一条双键，
+    端点价 +1；两条升级边共用顶点时该顶点价 +2，即累积二烯 C=C=C——
+    只有它度数恰为 2 时才不超四价。逐顶点按"度数 + 入射升级边数 ≤ 4"
+    校验即可，无需特判。
+    """
+    unique = {}
+    for adjacency in _alkane_adjacencies(carbons).values():
+        degrees = [len(row) for row in adjacency]
+        bonds = bonds_from_adjacency(adjacency)
+        for i in range(len(bonds)):
+            for j in range(i + 1, len(bonds)):
+                e1 = (bonds[i][0], bonds[i][1])
+                e2 = (bonds[j][0], bonds[j][1])
+                extra = [0] * carbons
+                for u, v in (e1, e2):
+                    extra[u] += 1
+                    extra[v] += 1
+                if any(degrees[k] + extra[k] > MAX_VALENCE
+                       for k in range(carbons)):
+                    continue
+                candidate = Skeleton(
+                    carbons,
+                    [(a, b, 2 if (a, b) in (e1, e2) else order)
+                     for a, b, order in bonds],
+                )
+                unique.setdefault(acyclic_canonical(candidate), candidate)
     return [unique[key] for key in sorted(unique)]
