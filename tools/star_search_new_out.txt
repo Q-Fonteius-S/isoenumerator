@@ -1,0 +1,84 @@
+star-needed skeletons: {(2, 2, 3): 227, (2, 2, 4): 105, (2, 2, 5): 30, (2, 2, 6): 7, (2, 3, 3): 223, (2, 3, 4): 144, (2, 3, 5): 38, (2, 3, 6): 2, (2, 4, 4): 29, (2, 4, 5): 8, (2, 5, 5): 1, (3, 3, 3): 91, (3, 3, 4): 14, (3, 3, 5): 2, (3, 4, 4): 8, (3, 4, 5): 1, (4, 4, 4): 2}
+SEARCH (2, 2, 3)  现有基座漏 227 个骨架
+      base #1 covers 127 skeletons, 100 left; ok (7 nodes, 9.3s, covers 127)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.5, -0.866), 'right1': (0.5, -2.598)}
+      base #2 covers 62 skeletons, 38 left; ok (11 nodes, 11.1s, covers 62)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.0, 1.732), 'right1': (1.5, 2.598)}
+      base #3 covers 16 skeletons, 22 left; ok (143 nodes, 73.2s, covers 16)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (0.5, -2.598), 'right0': (-1.0, 1.732), 'right1': (1.5, 2.598)}
+FAIL (2, 2, 3)  146.1s  还剩 22 个骨架无法覆盖：no solution (175 nodes, 52.4s)
+!!! 该模式仍有骨架无法布局
+SEARCH (2, 2, 4)  现有基座漏 25 个骨架
+      base #1 covers 19 skeletons, 6 left; ok (12 nodes, 3.0s, covers 19)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.0, 0.0), 'right1': (-1.0, 1.732), 'right2': (1.5, 2.598)}
+      base #2 covers 6 skeletons, 0 left; ok (30 nodes, 3.1s, covers 6)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.0, 0.0), 'right1': (-1.5, -2.598), 'right2': (0.5, -2.598)}
+OK  (2, 2, 4)  6.1s  全部 25 个骨架由 2 个基座覆盖
+SEARCH (2, 2, 5)  现有基座漏 30 个骨架
+      base #1 covers 27 skeletons, 3 left; ok (9 nodes, 0.4s, covers 27)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.0, 0.0), 'right1': (-2.0, 0.0), 'right2': (-1.5, -0.866), 'right3': (0.5, -2.598)}
+      base #2 covers 3 skeletons, 0 left; ok (21 nodes, 0.7s, covers 3)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.0, 0.0), 'right1': (-2.0, 0.0), 'right2': (-1.0, 1.732), 'right3': (1.5, 2.598)}
+OK  (2, 2, 5)  1.1s  全部 30 个骨架由 2 个基座覆盖
+SEARCH (2, 2, 6)  现有基座漏 7 个骨架
+      base #1 covers 7 skeletons, 0 left; ok (14 nodes, 0.0s, covers 7)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (-1.0, 0.0), 'right1': (-2.0, 0.0), 'right2': (-3.0, 0.0), 'right3': (-1.5, -0.866), 'right4': (0.5, -2.598)}
+OK  (2, 2, 6)  0.0s  全部 7 个骨架由 1 个基座覆盖
+SEARCH (2, 3, 3)  现有基座漏 223 个骨架
+      base #1 covers 92 skeletons, 131 left; ok (8 nodes, 6.5s, covers 92)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-1.0, 1.732), 'right1': (1.5, 2.598)}
+      base #2 covers 1 skeletons, 130 left; ok (10 nodes, 12.9s, covers 1)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-0.5, 2.598), 'right1': (1.5, 2.598)}
+      base #3 covers 31 skeletons, 99 left; ok (117 nodes, 211.4s, covers 31)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, -0.866), 'left1': (0.5, -2.598), 'right0': (-1.0, 1.732), 'right1': (1.5, 2.598)}
+      base #4 covers 31 skeletons, 68 left; ok (204 nodes, 455.5s, covers 31)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-0.5, 0.866), 'left1': (1.0, 1.732), 'right0': (-1.5, -0.866), 'right1': (0.5, -2.598)}
+      base #5 covers 11 skeletons, 57 left; ok (490 nodes, 532.9s, covers 11)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.5, -0.866), 'left1': (0.5, -2.598), 'right0': (-1.0, 1.732), 'right1': (1.5, 2.598)}
+FAIL (2, 3, 3)  4095.2s  还剩 57 个骨架无法覆盖：no solution (2381 nodes, 2876.0s)
+!!! 该模式仍有骨架无法布局
+SEARCH (2, 3, 4)  现有基座漏 71 个骨架
+      base #1 covers 42 skeletons, 29 left; ok (20 nodes, 6.3s, covers 42)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-1.5, 0.866), 'right1': (-0.5, 2.598), 'right2': (1.5, 2.598)}
+      base #2 covers 29 skeletons, 0 left; ok (15 nodes, 1.5s, covers 29)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-1.5, 0.866), 'right1': (-1.5, -0.866), 'right2': (0.5, -2.598)}
+OK  (2, 3, 4)  7.9s  全部 71 个骨架由 2 个基座覆盖
+SEARCH (2, 3, 5)  现有基座漏 14 个骨架
+      base #1 covers 14 skeletons, 0 left; ok (15 nodes, 0.0s, covers 14)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-1.5, 0.866), 'right1': (-2.5, 0.866), 'right2': (-2.5, -0.866), 'right3': (0.0, -1.732)}
+OK  (2, 3, 5)  0.0s  全部 14 个骨架由 1 个基座覆盖
+KEEP (2, 3, 6)  现有基座已覆盖全部 2 个骨架
+SEARCH (2, 4, 4)  现有基座漏 12 个骨架
+      base #1 covers 8 skeletons, 4 left; ok (18 nodes, 1.2s, covers 8)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-0.5, -0.866), 'right0': (-1.5, 0.866), 'right1': (-0.5, 2.598), 'right2': (1.5, 2.598)}
+      base #2 covers 3 skeletons, 1 left; ok (25 nodes, 1.1s, covers 3)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-0.5, -0.866), 'right0': (-1.5, 0.866), 'right1': (-1.0, 3.464), 'right2': (1.5, 2.598)}
+      base #3 covers 1 skeletons, 0 left; ok (34 nodes, 0.2s, covers 1)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-0.5, -0.866), 'right0': (0.0, 1.732), 'right1': (0.5, 2.598), 'right2': (3.0, 1.732)}
+OK  (2, 4, 4)  2.5s  全部 12 个骨架由 3 个基座覆盖
+SEARCH (2, 4, 5)  现有基座漏 2 个骨架
+      base #1 covers 2 skeletons, 0 left; ok (24 nodes, 0.4s, covers 2)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-0.5, -0.866), 'right0': (-0.5, 0.866), 'right1': (-1.5, 0.866), 'right2': (-1.0, 3.464), 'right3': (1.5, 2.598)}
+OK  (2, 4, 5)  0.4s  全部 2 个骨架由 1 个基座覆盖
+SEARCH (2, 5, 5)  现有基座漏 1 个骨架
+      base #1 covers 1 skeletons, 0 left; ok (11 nodes, 0.0s, covers 1)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-3.0, 0.0), 'left3': (-1.0, -1.732), 'right0': (-0.5, 0.866), 'right1': (-1.5, 0.866), 'right2': (-1.0, 1.732), 'right3': (1.5, 2.598)}
+OK  (2, 5, 5)  0.0s  全部 1 个骨架由 1 个基座覆盖
+KEEP (3, 3, 3)  现有基座已覆盖全部 91 个骨架
+SEARCH (3, 3, 4)  现有基座漏 14 个骨架
+      base #1 covers 14 skeletons, 0 left; ok (21 nodes, 0.1s, covers 14)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'roof1': (1.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-0.5, 0.866), 'right1': (1.5, 2.598), 'right2': (3.5, 0.866)}
+OK  (3, 3, 4)  0.1s  全部 14 个骨架由 1 个基座覆盖
+SEARCH (3, 3, 5)  现有基座漏 1 个骨架
+      base #1 covers 1 skeletons, 0 left; ok (26 nodes, 0.0s, covers 1)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'roof1': (1.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-0.5, -0.866), 'right0': (-0.5, 0.866), 'right1': (-1.5, 0.866), 'right2': (0.5, 2.598), 'right3': (2.5, 0.866)}
+OK  (3, 3, 5)  0.0s  全部 1 个骨架由 1 个基座覆盖
+SEARCH (3, 4, 4)  现有基座漏 8 个骨架
+      base #1 covers 6 skeletons, 2 left; ok (19 nodes, 0.2s, covers 6)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'roof1': (1.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-0.5, -0.866), 'right0': (-0.5, 0.866), 'right1': (1.5, 2.598), 'right2': (3.5, 0.866)}
+      base #2 covers 2 skeletons, 0 left; ok (64 nodes, 0.8s, covers 2)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (0.5, 0.866), 'roof1': (1.5, 0.866), 'left0': (-1.0, 0.0), 'left1': (-2.0, 0.0), 'left2': (-0.5, -0.866), 'right0': (0.0, 1.732), 'right1': (2.5, 2.598), 'right2': (3.5, 0.866)}
+OK  (3, 4, 4)  0.9s  全部 8 个骨架由 2 个基座覆盖
+KEEP (3, 4, 5)  现有基座已覆盖全部 1 个骨架
+KEEP (4, 4, 4)  现有基座已覆盖全部 2 个骨架
+wrote tools/star_bases_block.txt with 31 patterns

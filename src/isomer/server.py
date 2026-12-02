@@ -18,6 +18,7 @@ import os
 import sys
 import threading
 import time
+from html import escape
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 
 from . import complex_data
@@ -48,8 +49,9 @@ from .enumerate import (
     enumerate_isomers,
 )
 from .formula import FormulaError
+from .graph import GraphError
 from .smiles import to_smiles
-from .stereo import stereoisomer_count
+from .stereo import stereoisomer_count, stereoisomer_draws
 
 WEB_ROOT = os.path.join(
     os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))), "web"
@@ -102,8 +104,15 @@ _CACHE = _Cache()
 
 
 def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
-                  show_hydrogens=False, show_rs=False, show_ze=False, limit=None):
-    """枚举并组装成前端要的 JSON 结构（可直接 :func:`json.dumps`）。"""
+                  show_hydrogens=False, show_rs=False, show_ze=False, limit=None,
+                  expand_stereo=False):
+    """枚举并组装成前端要的 JSON 结构（可直接 :func:`json.dumps`）。
+
+    ``expand_stereo=True`` 时每个立体异构体单独成条：各自带
+    ``stereo_index``/``stereo_label``（如 ``(R,S)``、``(Z)``）、
+    ``meso`` 标记，SVG 用 :func:`isomer.stereo.stereo_draw` 的实现
+    （Z/E 靠反射一侧取代基、R/S 靠楔形/散列键）。
+    """
     if limit is None:
         limit = WEB_MAX_CARBONS
     if kind not in VALID_KINDS:
@@ -115,33 +124,95 @@ def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
     elapsed_enumerate = time.time() - started
 
     chosen = isomer_set.all() if kind == "all" else isomer_set.by_kind(kind)
-    rendered = chosen[:max_render]
+    if kind == "all":
+        # 按各类别数量比例分配渲染预算，保证每类都有代表：
+        # 否则总数超过 max_render 时排在最末的双环烷烃整类不可见。
+        groups = [(k, isomers) for k, isomers in isomer_set.groups if isomers]
+        total = sum(len(isomers) for _, isomers in groups)
+        takes = [min(len(isomers), max(1, max_render * len(isomers) // total))
+                 for _, isomers in groups]
+        while sum(takes) > max_render:
+            takes[max(range(len(groups)), key=lambda j: takes[j])] -= 1
+        rendered = []
+        for (_, isomers), take in zip(groups, takes):
+            rendered.extend(isomers[:take])
+    else:
+        rendered = chosen[:max_render]
 
     started = time.time()
     items = []
+
+    def compound_data_for(smiles):
+        record = data_module.lookup(smiles)
+        if not record:
+            return None
+        return {
+            "name_zh": record.get("name_zh"),
+            "name_en": record.get("name_en"),
+            "properties": data_module.property_text(record),
+            "spectra": data_module.spectra_svg(record),
+        }
+
+    def fallback_svg(smiles):
+        """布局失败时的占位图：标出 SMILES 与失败原因，保持响应契约。"""
+        return (
+            '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 240 64" '
+            'width="240" height="64" role="img">'
+            '<text x="120" y="26" text-anchor="middle" font-family='
+            '"-apple-system,Segoe UI,Helvetica,Arial,sans-serif" '
+            'font-size="11" fill="#64748b">骨架布局失败</text>'
+            '<text x="120" y="48" text-anchor="middle" font-family="monospace" '
+            'font-size="13" fill="#0f172a">{}</text></svg>'
+        ).format(escape(smiles))
+
     for index, isomer in enumerate(rendered, 1):
         info = describe(isomer.skeleton)
         info.pop("longest_chain_vertices", None)
         smiles = to_smiles(isomer.skeleton)
-        item = {
+        compound_data = compound_data_for(smiles)
+        base = {
             "index": index,
             "kind": isomer.kind,
             "kind_label": KIND_LABEL[isomer.kind],
             "smiles": smiles,
-            "svg": svg_module.render(isomer.skeleton, show_hydrogens,
-                                     show_rs, show_ze),
             "descriptors": info,
             "stereoisomers": stereoisomer_count(isomer.skeleton),
         }
-        record = data_module.lookup(smiles)
-        if record:
-            item["compound_data"] = {
-                "name_zh": record.get("name_zh"),
-                "name_en": record.get("name_en"),
-                "properties": data_module.property_text(record),
-                "spectra": data_module.spectra_svg(record),
-            }
-        items.append(item)
+        draws = []
+        if expand_stereo and base["stereoisomers"] > 1:
+            try:
+                draws = stereoisomer_draws(isomer.skeleton)
+            except GraphError:
+                draws = []
+        if len(draws) <= 1:
+            item = dict(base)
+            try:
+                item["svg"] = svg_module.render(isomer.skeleton, show_hydrogens,
+                                                show_rs, show_ze)
+            except GraphError:
+                item["svg"] = fallback_svg(smiles)
+                item["layout_failed"] = True
+            if compound_data:
+                item["compound_data"] = compound_data
+            items.append(item)
+            continue
+        for stereo_index, (_, draw, label, meso) in enumerate(draws, 1):
+            item = dict(base)
+            item.update({
+                "stereo_index": stereo_index,
+                "stereo_label": label,
+                "meso": meso,
+                "notes": draw["notes"],
+            })
+            try:
+                item["svg"] = svg_module.render(isomer.skeleton, show_hydrogens,
+                                                show_rs, show_ze, draw)
+            except GraphError:
+                item["svg"] = fallback_svg(smiles)
+                item["layout_failed"] = True
+            if compound_data:
+                item["compound_data"] = compound_data
+            items.append(item)
     elapsed_render = time.time() - started
 
     return {
@@ -283,6 +354,7 @@ def _make_handler(limit):
                             show_rs=bool(payload.get("show_rs", False)),
                             show_ze=bool(payload.get("show_ze", False)),
                             limit=limit,
+                            expand_stereo=bool(payload.get("expand_stereo", True)),
                         ),
                     )
             except (FormulaError, ComplexError) as error:

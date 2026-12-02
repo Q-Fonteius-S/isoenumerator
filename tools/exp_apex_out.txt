@@ -1,0 +1,13 @@
+remaining: 22
+=== apex (0.5, 0.866)
+apex -> FAIL 还剩 22 个骨架无法覆盖：no solution (175 nodes, 55.0s)
+=== apex (0.5, 1.732)
+apex -> FAIL 还剩 22 个骨架无法覆盖：no solution (135 nodes, 17.8s)
+=== apex (1.5, 0.866)
+      base #1 covers 16 skeletons, 6 left; ok (20 nodes, 4.9s, covers 16)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (1.5, 0.866), 'left0': (-0.5, -0.866), 'right0': (0.5, 2.598), 'right1': (2.5, 0.866)}
+apex -> FAIL 还剩 6 个骨架无法覆盖：no solution (180 nodes, 11.3s)
+=== apex (1.0, 1.732)
+      base #1 covers 16 skeletons, 6 left; ok (17 nodes, 3.9s, covers 16)
+        coords: {'u': (0.0, 0.0), 'v': (1.0, 0.0), 'roof0': (1.0, 1.732), 'left0': (-0.5, -0.866), 'right0': (0.5, 2.598), 'right1': (3.0, 1.732)}
+apex -> FAIL 还剩 6 个骨架无法覆盖：no solution (156 nodes, 8.8s)

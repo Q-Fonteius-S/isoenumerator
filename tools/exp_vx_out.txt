@@ -1,0 +1,25 @@
+collecting (2,2,3) cases...
+existing bases: 5  hard skeletons: 6
+   C1(C)(CC)C2C(C)(CC)C1CC2 | needs: ['left0', 'roof0']
+   C1(C)(CC)C2C(C1CC2)C(C)C | needs: ['left0', 'roof0']
+   C1(C)(CC)C2C(C1CC2)CCC | needs: ['left0', 'roof0']
+   C12C(C(C)C)C(CC2)C1C(C)C | needs: ['left0', 'roof0']
+   C12C(CCC)C(CC2)C1C(C)C | needs: ['left0', 'roof0']
+   C12C(CCC)C(CC2)C1CCC | needs: ['left0', 'roof0']
+=== v_x = 1.732  roof = [(0.5, 0.8660254037844386)]
+    FAIL  32.8s  还剩 6 个骨架无法覆盖：no solution (206 nodes, 32.8s)
+=== v_x = 1.732  roof = [(1.5, 0.8660254037844386)]
+    FAIL  0.5s  还剩 6 个骨架无法覆盖：no solution (267 nodes, 0.5s)
+=== v_x = 1.732  roof = [(1.0, 1.7320508075688772)]
+    FAIL  32.8s  还剩 6 个骨架无法覆盖：no solution (206 nodes, 32.8s)
+=== v_x = 1.732  roof = [(0.5, 1.7320508075688772)]
+    FAIL  16.5s  还剩 6 个骨架无法覆盖：no solution (146 nodes, 16.5s)
+=== v_x = 2.000  roof = [(0.5, 0.8660254037844386)]
+      base #1 covers 3 skeletons, 3 left; ok (88 nodes, 15.2s, covers 3)
+        coords: {'u': (0.0, 0.0), 'v': (2.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (1.0, 0.0), 'right0': (0.0, -1.732), 'right1': (2.5, -2.598)}
+      base #2 covers 3 skeletons, 0 left; ok (137 nodes, 12.2s, covers 3)
+        coords: {'u': (0.0, 0.0), 'v': (2.0, 0.0), 'roof0': (0.5, 0.866), 'left0': (0.0, -1.732), 'right0': (0.5, -0.866), 'right1': (1.0, 0.0)}
+    OK  27.4s  全部 6 个骨架由 2 个基座覆盖
+    base: (((0.5, 0.866),), ((1.0, 0.0),), ((0.0, -1.732), (2.5, -2.598)), (2.0, 0.0))
+    base: (((0.5, 0.866),), ((0.0, -1.732),), ((0.5, -0.866), (1.0, 0.0)), (2.0, 0.0))
+!!! SOLUTION FOUND for v_x = 2.000

@@ -20,9 +20,22 @@ import math
 import unittest
 import xml.etree.ElementTree as ElementTree
 
+from isomer.bicyclic import bicyclics
+from isomer.canonical import _peel_core
 from isomer.enumerate import enumerate_isomers
-from isomer.layout import BOND_LENGTH, _sp_vertices, frame, layout
+from isomer.graph import GraphError
+from isomer.layout import (
+    BOND_LENGTH,
+    _STAR_BASES,
+    _sp_vertices,
+    _theta_paths,
+    _theta_positions,
+    _theta_star_positions,
+    frame,
+    layout,
+)
 from isomer.smiles import to_smiles
+from isomer.stereo import stereoisomer_draws
 from isomer.svg import (
     BOND_WIDTH,
     MULTI_BOND_OFFSET,
@@ -320,6 +333,59 @@ class TestSpLinearGeometry(unittest.TestCase):
         self.assertTrue(found, "C6H10 里没有找到己-2-炔")
 
 
+class TestStereoWedgePlacement(unittest.TestCase):
+    """楔形与散列键不得在同一根键的两端重复标记（两条标记互相遮挡）。"""
+
+    @staticmethod
+    def _bond_keys(pairs):
+        return {(u, v) if u < v else (v, u) for u, v in pairs}
+
+    def _assert_no_overlap(self, skeleton, draws):
+        for bits, draw, label, meso in draws:
+            wedges = self._bond_keys(draw["wedges"])
+            hashes = self._bond_keys(draw["hashes"])
+            with self.subTest(
+                smiles=to_smiles(skeleton), bits=bits, label=label,
+            ):
+                self.assertEqual(
+                    wedges & hashes, set(),
+                    "同一根键同时画了楔形和散列，标记会互相重叠",
+                )
+
+    def test_regression_adjacent_bridgeheads(self):
+        # C12(C)C(C2)(C1C)CC：相邻桥头碳各带一个手性中心，修复前
+        # 选标贪心各自取到同一根键的两端，实楔与散列横线互相遮挡
+        target = [
+            skeleton for skeleton in bicyclics(8)
+            if to_smiles(skeleton) == "C12(C)C(C2)(C1C)CC"
+        ]
+        self.assertEqual(len(target), 1, "目标骨架未找到")
+        draws = stereoisomer_draws(target[0])
+        self.assertEqual(len(draws), 8)  # 3 个手性中心 → 2^3 构型
+        for bits, draw, label, meso in draws:
+            with self.subTest(bits=bits, label=label):
+                self.assertGreaterEqual(
+                    len(draw["wedges"]) + len(draw["hashes"]), 1,
+                    "立体画法没有落下任何楔形/散列标记",
+                )
+        self._assert_no_overlap(target[0], draws)
+
+    def test_no_double_marks_on_any_bicyclic(self):
+        checked = 0
+        skipped = 0
+        for n in range(4, 10):
+            for skeleton in bicyclics(n):
+                try:
+                    draws = stereoisomer_draws(skeleton)
+                except GraphError:
+                    skipped += 1
+                    continue
+                checked += 1
+                self._assert_no_overlap(skeleton, draws)
+        self.assertGreater(checked, 500, "覆盖的双环骨架太少")
+        self.assertEqual(skipped, 0, "星形兜底修复后不应再有双环布局失败")
+
+
 class TestSvgStructure(unittest.TestCase):
     def test_svg_is_well_formed_xml(self):
         for text, isomer in sample_skeletons():
@@ -402,6 +468,193 @@ class TestSvgStructure(unittest.TestCase):
                 self.assertEqual(widths.count(str(MULTI_BOND_WIDTH)), 2 * multi)
             checked = True
         self.assertTrue(checked, "没有找到 C4H8 的烯烃骨架")
+
+
+def positions_close(p, q):
+    return abs(p[0] - q[0]) < 0.01 and abs(p[1] - q[1]) < 0.01
+
+
+def point_segment_distance(p, a, b):
+    dx = b[0] - a[0]
+    dy = b[1] - a[1]
+    length2 = dx * dx + dy * dy
+    if length2 < 1e-12:
+        return math.hypot(p[0] - a[0], p[1] - a[1])
+    t = ((p[0] - a[0]) * dx + (p[1] - a[1]) * dy) / length2
+    t = max(0.0, min(1.0, t))
+    return math.hypot(p[0] - a[0] - t * dx, p[1] - a[1] - t * dy)
+
+
+def atom_on_segment(p, a, b):
+    """点 ``p`` 是否落在开线段 ``ab`` 内部。"""
+    if p == a or p == b:
+        return False
+    if abs(orientation(a, b, p)) > 1e-9:
+        return False
+    return on_segment(a, b, p)
+
+
+def _is_side(side):
+    return (
+        isinstance(side, tuple)
+        and all(isinstance(p, tuple) and len(p) == 2 for p in side)
+    )
+
+
+def _is_v(pair):
+    return isinstance(pair, tuple) and len(pair) == 2
+
+
+def star_bases_of(value):
+    """兼容单基座 ``(顶脊, 左环, 右环[, (vx, vy)])`` 与多基座元组两种格式。"""
+    if (
+        isinstance(value[0], tuple)
+        and len(value[0]) in (3, 4)
+        and all(_is_side(s) for s in value[0][:3])
+        and (len(value[0]) == 3 or _is_v(value[0][3]))
+    ):
+        return value
+    return (value,)
+
+
+def star_base_positions(key, base):
+    """把 (p1,p2,p3) 的星形基座展开成 ``{角色: (x, y)}``（单位 d）。"""
+    p1, p2, p3 = key
+    roof, left, right = base[:3]
+    vx, vy = base[3] if len(base) == 4 else (1.0, 0.0)
+    positions = {"u": (0.0, 0.0), "v": (vx * BOND_LENGTH, vy * BOND_LENGTH)}
+    for side, seq in (("roof", roof), ("left", left), ("right", right)):
+        for i, (x, y) in enumerate(seq):
+            positions["{}{}".format(side, i)] = (x * BOND_LENGTH, y * BOND_LENGTH)
+    return positions
+
+
+def star_base_segments(positions, key):
+    p1, p2, p3 = key
+    segments = []
+    for side, length in (("roof", p1), ("left", p2), ("right", p3)):
+        seq = ["u"] + ["{}{}".format(side, i) for i in range(length - 1)] + ["v"]
+        for a, b in zip(seq, seq[1:]):
+            segments.append((positions[a], positions[b]))
+    return segments
+
+
+class TestStarBaseFallback(unittest.TestCase):
+    """星形兜底基座的几何不变量与全量布局回归（θ 核心布局失败修复）。
+
+    每个基座都必须满足搜索时的硬约束：键长 ∈ [1, 2.8]d、核心键互不
+    交叉、无键穿过原子、原子离非相邻键 ≥ 0.45d（(2,2,2)/(3,3,3) 晶格
+    上限 0.33d 放宽到 0.30d）、原子间距 ≥ 0.9d。
+    """
+
+    def test_star_bases_satisfy_geometric_invariants(self):
+        for key, bases in _STAR_BASES.items():
+            for base in star_bases_of(bases):
+                positions = star_base_positions(key, base)
+                segments = star_base_segments(positions, key)
+                atoms = list(positions.values())
+                clearance = 0.30 if key in ((2, 2, 2), (3, 3, 3)) else 0.45
+                with self.subTest(pattern=key, base=base):
+                    for a, b in segments:
+                        length = math.hypot(b[0] - a[0], b[1] - a[1])
+                        self.assertGreaterEqual(length, BOND_LENGTH - 0.01)
+                        self.assertLessEqual(length, 2.8 * BOND_LENGTH + 0.01)
+                    for i in range(len(segments)):
+                        for j in range(i + 1, len(segments)):
+                            a, b = segments[i]
+                            c, d = segments[j]
+                            self.assertFalse(
+                                segments_cross(a, b, c, d),
+                                "核心键 {} 与 {} 交叉".format(i, j),
+                            )
+                    for a, b in segments:
+                        for p in atoms:
+                            self.assertFalse(
+                                atom_on_segment(p, a, b), "键穿过原子"
+                            )
+                            if p != a and p != b:
+                                self.assertGreaterEqual(
+                                    point_segment_distance(p, a, b),
+                                    clearance * BOND_LENGTH - 0.01,
+                                )
+                    for i in range(len(atoms)):
+                        for j in range(i + 1, len(atoms)):
+                            dx = atoms[i][0] - atoms[j][0]
+                            dy = atoms[i][1] - atoms[j][1]
+                            self.assertGreaterEqual(
+                                math.hypot(dx, dy), 0.9 * BOND_LENGTH - 0.01,
+                                "原子间距小于 0.9d",
+                            )
+
+    def test_no_bicyclic_layout_failure_n12(self):
+        checked = 0
+        for n in range(4, 13):
+            for skeleton in bicyclics(n):
+                with self.subTest(n=n, smiles=to_smiles(skeleton)):
+                    positions = layout(skeleton)
+                    self.assertEqual(len(positions), skeleton.n)
+                checked += 1
+        self.assertGreater(checked, 15000, "覆盖的双环骨架太少")
+
+    def test_star_used_layouts_are_crossing_free(self):
+        star_used = 0
+        for n in range(4, 13):
+            for skeleton in bicyclics(n):
+                adjacency = skeleton.adjacency()
+                core, alive = _peel_core(adjacency)
+                deg3 = [
+                    u for u in core
+                    if sum(1 for nb, _ in adjacency[u] if alive[nb]) == 3
+                ]
+                if len(deg3) != 2:
+                    continue
+                paths = _theta_paths(adjacency, alive, tuple(deg3))
+                if paths is None:
+                    continue
+                with self.subTest(n=n, smiles=to_smiles(skeleton)):
+                    positions = layout(skeleton)
+                    core_positions = {v: positions[v] for v in core}
+                    chord = [
+                        _theta_positions(paths, long_below=b)
+                        for b in (False, True)
+                    ]
+                    try:
+                        star = _theta_star_positions(paths)
+                    except GraphError:
+                        star = []
+                    used = None
+                    for kind, variants in (("chord", chord), ("star", star)):
+                        for variant in variants:
+                            if all(
+                                positions_close(core_positions[v], variant[v])
+                                for v in core
+                            ):
+                                used = kind
+                                break
+                        if used:
+                            break
+                    self.assertIsNotNone(used, "布局与弦式/星形变体都不一致")
+                    if used != "star":
+                        continue
+                    star_used += 1
+                    segments = [
+                        (positions[u], positions[v])
+                        for u, v, _ in skeleton.bonds
+                    ]
+                    for i in range(len(segments)):
+                        for j in range(i + 1, len(segments)):
+                            a, b = segments[i]
+                            c, d = segments[j]
+                            self.assertFalse(
+                                segments_cross(a, b, c, d),
+                                "星形布局出现交叉键",
+                            )
+                    self.assertGreaterEqual(
+                        min_pairwise_distance(positions.values()),
+                        BOND_LENGTH - 0.01,
+                        "星形布局原子间距小于一根键长",
+                    )
+        self.assertGreater(star_used, 800, "用上星形兜底的骨架太少")
 
 
 if __name__ == "__main__":

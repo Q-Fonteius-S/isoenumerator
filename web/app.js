@@ -30,6 +30,7 @@ const elements = {
   showHydrogens: document.getElementById("show-hydrogens"),
   showRs: document.getElementById("show-rs"),
   showZe: document.getElementById("show-ze"),
+  expandStereo: document.getElementById("expand-stereo"),
   submit: document.querySelector("#query-form button[type=submit]"),
   presets: document.getElementById("presets"),
   message: document.getElementById("message"),
@@ -99,6 +100,31 @@ function describeLine(info) {
   return parts.join(" · ");
 }
 
+function buildCompoundData(record) {
+  const details = document.createElement("details");
+  details.className = "card-data";
+  const summary = document.createElement("summary");
+  summary.textContent = "物性与谱图 · " + record.name_zh +
+    (record.name_en ? "（" + record.name_en + "）" : "");
+  details.append(summary);
+  const props = document.createElement("p");
+  props.className = "card-properties";
+  props.textContent = record.properties;
+  details.append(props);
+  const spectra = document.createElement("div");
+  spectra.className = "card-spectra";
+  ["ms", "ir"].forEach((key) => {
+    if (record.spectra && record.spectra[key]) {
+      const holder = document.createElement("div");
+      // 谱图 SVG 由后端数据模块生成，不含任何用户输入，可安全注入。
+      holder.innerHTML = record.spectra[key];
+      spectra.append(holder);
+    }
+  });
+  details.append(spectra);
+  return details;
+}
+
 function buildCard(isomer) {
   const card = document.createElement("figure");
   card.className = "card";
@@ -108,12 +134,20 @@ function buildCard(isomer) {
   head.className = "card-head";
   const index = document.createElement("span");
   index.className = "card-index";
-  index.textContent = "#" + isomer.index;
+  index.textContent = "#" + isomer.index +
+    (isomer.stereo_index ? "-" + isomer.stereo_index : "");
   const kind = document.createElement("span");
   kind.className = "card-kind";
   kind.textContent = isomer.kind_label;
   head.append(index, kind);
-  if (isomer.stereoisomers > 1) {
+  if (isomer.stereo_label) {
+    const stereo = document.createElement("span");
+    stereo.className = isomer.meso ? "achiral-badge" : "chiral-badge";
+    stereo.textContent = isomer.stereo_label +
+      (isomer.meso ? "（meso，与镜像相同）" : "") +
+      " · 共 " + isomer.stereoisomers + " 个立体异构体";
+    head.append(stereo);
+  } else if (isomer.stereoisomers > 1) {
     const stereo = document.createElement("span");
     stereo.className = "achiral-badge";
     stereo.textContent = "立体异构体 " + isomer.stereoisomers + " 个";
@@ -134,6 +168,16 @@ function buildCard(isomer) {
   desc.textContent = describeLine(isomer.descriptors);
 
   card.append(head, body, smiles, desc);
+
+  if (isomer.notes && isomer.notes.length) {
+    const note = document.createElement("p");
+    note.className = "card-note";
+    note.textContent = isomer.notes.join("；");
+    card.append(note);
+  }
+  if (isomer.compound_data) {
+    card.append(buildCompoundData(isomer.compound_data));
+  }
   return card;
 }
 
@@ -163,7 +207,7 @@ function renderSummary(payload) {
   elements.summaryFormula.textContent = payload.formula;
   elements.summaryTotal.textContent =
     "共 " + payload.total + " 个构造异构体" +
-    (payload.truncated ? "（本页显示前 " + payload.isomers.length + " 个）" : "");
+    (payload.truncated ? "（仅按类别比例显示部分结构）" : "");
   elements.summaryBreakdown.textContent = payload.counts
     .map((entry) => entry.label + " " + entry.count)
     .join(" | ");
@@ -179,6 +223,7 @@ async function runQuery() {
     show_hydrogens: elements.showHydrogens.checked,
     show_rs: elements.showRs.checked,
     show_ze: elements.showZe.checked,
+    expand_stereo: elements.expandStereo.checked,
   };
   const ticket = ++organicTicket;
   elements.submit.disabled = true;
@@ -532,6 +577,7 @@ elements.kind.addEventListener("change", () => { if (organicLatest) runQuery(); 
 elements.showHydrogens.addEventListener("change", () => { if (organicLatest) runQuery(); });
 elements.showRs.addEventListener("change", () => { if (organicLatest) runQuery(); });
 elements.showZe.addEventListener("change", () => { if (organicLatest) runQuery(); });
+elements.expandStereo.addEventListener("change", () => { if (organicLatest) runQuery(); });
 
 complex.form.addEventListener("submit", (event) => {
   event.preventDefault();

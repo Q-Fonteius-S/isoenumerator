@@ -96,6 +96,23 @@ class TestBuildPayload(unittest.TestCase):
         self.assertEqual(len(payload["isomers"]), 4)
         self.assertTrue(payload["truncated"])
 
+    def test_kind_all_gives_every_kind_a_share(self):
+        """"全部"按类别比例分配渲染预算：预算再小每类也至少出现一次。"""
+        payload = build_payload("C8H14", kind="all", max_render=24)
+        kinds = {item["kind"] for item in payload["isomers"]}
+        self.assertEqual(
+            kinds, {"alkyne", "diene", "cycloalkene", "bicyclic"})
+        self.assertTrue(payload["truncated"])
+        self.assertLessEqual(len(payload["isomers"]), 24)
+
+    def test_kind_all_full_when_budget_covers_total(self):
+        payload = build_payload("C7H12", kind="all", max_render=10 ** 6)
+        self.assertFalse(payload["truncated"])
+        self.assertEqual(len(payload["isomers"]), payload["matching"])
+        kinds = {item["kind"] for item in payload["isomers"]}
+        self.assertEqual(
+            kinds, {"alkyne", "diene", "cycloalkene", "bicyclic"})
+
     def test_max_render_is_clamped(self):
         tiny = build_payload("C5H12", max_render=0)
         self.assertEqual(len(tiny["isomers"]), 1)
@@ -264,7 +281,8 @@ class TestHttpRoundTrip(unittest.TestCase):
         )
         self.assertEqual(status, 200)
         self.assertEqual(payload["matching"], 12)
-        self.assertEqual(len(payload["isomers"]), 4)
+        # max_render 截断在"构造异构体"层面：立体异构体展开后条目可能更多
+        self.assertEqual(len({item["index"] for item in payload["isomers"]}), 4)
         self.assertTrue(payload["truncated"])
         self.assertNotIn("<text", payload["isomers"][0]["svg"])
 

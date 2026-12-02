@@ -39,10 +39,12 @@
 
 from __future__ import annotations
 
+import math
 from itertools import product
 
 from .canonical import canonical
 from .graph import MAX_VALENCE
+from .layout import BOND_LENGTH, _segments_cross, layout
 
 #: 隐式氢的 CIP 签名：低于任何碳配体（碳配体第一元素是到达键级 ≥ 1）
 H_KEY = (0,)
@@ -255,3 +257,321 @@ def ze_labels(skeleton, positions):
 
         labels[(u, v)] = "Z" if side(a, u) * side(b, v) > 0 else "E"
     return labels
+
+
+def stereoisomer_bits(skeleton):
+    """全部两两不同的构型符号向量，按带立体标注规范形排序。
+
+    向量与 :func:`_unit_descriptions` 一一对应：手性中心 +1 表示 R、
+    -1 表示 S；双键 +1 表示 Z、-1 表示 E。构造无立体单元时返回 ``[()]``。
+    """
+    unique = {}
+    for bits in product((1, -1), repeat=len(_unit_descriptions(skeleton))):
+        unique.setdefault(_annotated_key(skeleton, bits), bits)
+    return [unique[key] for key in sorted(unique)]
+
+
+def _side_nodes(adjacency, root, excluded):
+    """从 ``root`` 出发、不经过 ``excluded`` 可达的顶点集合。"""
+    seen = {excluded}
+    stack = [root]
+    result = []
+    while stack:
+        node = stack.pop()
+        if node in seen:
+            continue
+        seen.add(node)
+        result.append(node)
+        stack.extend(neighbour for neighbour, _ in adjacency[node])
+    return result
+
+
+def _positions_valid(skeleton, positions):
+    """坐标是否仍可画：原子互不重合（≥0.6 键长）、键段互不交叉。
+
+    晶格上的反射仍是晶格（距离要么 ≥ 键长要么重合），0.6 键长只是
+    浮点容差；环布局里非晶格片段反射后距离任意，用同一阈值兜底。
+    """
+    nodes = list(positions)
+    limit = 0.6 * BOND_LENGTH
+    for i in range(len(nodes)):
+        for j in range(i + 1, len(nodes)):
+            dx = positions[nodes[i]][0] - positions[nodes[j]][0]
+            dy = positions[nodes[i]][1] - positions[nodes[j]][1]
+            if dx * dx + dy * dy < limit * limit:
+                return False
+    segments = [(positions[u], positions[v]) for u, v, _ in skeleton.bonds]
+    for i in range(len(segments)):
+        for j in range(i + 1, len(segments)):
+            if _segments_cross(segments[i][0], segments[i][1],
+                               segments[j][0], segments[j][1]):
+                return False
+    return True
+
+
+def _reflect_across(positions, axis, nodes):
+    """把 ``nodes`` 的坐标就地反射到过 ``axis`` 两端点的直线另一侧。
+
+    晶格对自身三个直线族都镜像对称，所以晶格骨架的反射仍在晶格上，
+    键长与键角不变。
+    """
+    ux, uy = positions[axis[0]]
+    vx, vy = positions[axis[1]]
+    dx, dy = vx - ux, vy - uy
+    length = math.hypot(dx, dy)
+    if length < 1e-9:
+        return
+    nx, ny = -dy / length, dx / length
+    for node in nodes:
+        x, y = positions[node]
+        t = (x - ux) * nx + (y - uy) * ny
+        positions[node] = (x - 2.0 * t * nx, y - 2.0 * t * ny)
+
+
+def _bond_ze_bit(positions, adjacency, u, v):
+    """当前坐标下双键 ``(u, v)`` 是 Z(+1) 还是 E(-1)。"""
+    subs_u = _end_substituents(adjacency, u, v)
+    subs_v = _end_substituents(adjacency, v, u)
+    a, b = subs_u[0][1], subs_v[0][1]
+    if a is None or b is None:
+        return 0
+    axis_x = positions[v][0] - positions[u][0]
+    axis_y = positions[v][1] - positions[u][1]
+
+    def side(vertex, base):
+        return ((positions[vertex][0] - positions[base][0]) * axis_y
+                - (positions[vertex][1] - positions[base][1]) * axis_x)
+
+    return 1 if side(a, u) * side(b, v) > 0 else -1
+
+
+def _center_reading(positions, ligands, indices):
+    """按屏幕顺序读三个配体的手性：数学坐标（y 向上）顺时针（负面积）
+    为 R(+1)。"""
+    p = [positions[ligands[i][1]] for i in indices]
+    area = ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
+            - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]))
+    return 1 if area < 0 else -1
+
+
+def _center_options(positions, center, ligands, desired):
+    """实现单个手性中心的全部合法画法，按偏好排序。
+
+    配体 CIP 秩为 k（1 起）的配体画散列（纸面后方）时，其余三者的
+    屏幕读数乘 ``(-1)^k`` 就是真实构型；画楔形（纸面前方）再乘 -1。
+    隐式氢（秩 4）的散列就是"不画任何标记"的默认画法。无氢时每个
+    配体 ``index`` 恰好有一种风格（散列或楔形）能实现目标构型，共 4
+    条候选；有氢时其余三个配体的屏幕读数含无坐标的氢，只能取氢的
+    两条（"none"/"h"）。返回 ``(style, target)`` 列表：style 是
+    ``"none"``/``"h"``/``"hash"``/``"wedge"``，target 对 ``"h"`` 是
+    中心顶点、其余是 ``(中心, 配体)``。
+    """
+    def try_style(index, style):
+        others = [i for i in range(4) if i != index]
+        sign = _center_reading(positions, ligands, others)
+        rank = index + 1
+        flip = (-1) ** rank if style == "hash" else (-1) ** (rank + 1)
+        if sign * flip != desired:
+            return None
+        if ligands[index][1] is None:
+            return ("h", center) if style == "wedge" else ("none", None)
+        return (style, (center, ligands[index][1]))
+
+    options = []
+    if ligands[3][1] is None:
+        for style in ("hash", "wedge"):
+            choice = try_style(3, style)
+            if choice is not None:
+                options.append(choice)
+        return options
+    for index in range(4):
+        for style in ("hash", "wedge"):
+            choice = try_style(index, style)
+            if choice is not None and choice not in options:
+                options.append(choice)
+    return options
+
+
+def _pick_marks(option_sets):
+    """为每个手性中心挑一种画法，避免同一根键被两端重复标记。
+
+    两个相邻中心若都选了两者之间的键（一端楔形、一端散列），两种
+    标记会在键的中间段叠在一起。逐中心回溯挑选：优先各中心的偏好
+    顺序，冲突时换次优项；确实无解（极罕见）时退回各取最偏好项，
+    至少把构型标出来。
+    """
+    def bond_key(choice):
+        style, target = choice
+        if style in ("hash", "wedge") and target is not None:
+            a, b = target
+            return (min(a, b), max(a, b))
+        return None
+
+    count = len(option_sets)
+    picked = [None] * count
+    used = set()
+
+    def search(index):
+        if index == count:
+            return True
+        _, options = option_sets[index]
+        for choice in options:
+            key = bond_key(choice)
+            if key is not None and key in used:
+                continue
+            if key is not None:
+                used.add(key)
+            picked[index] = choice
+            if search(index + 1):
+                return True
+            if key is not None:
+                used.discard(key)
+        picked[index] = None
+        return False
+
+    if search(0):
+        return picked
+    return [options[0] if options else None for _, options in option_sets]
+
+
+def _distance_to_segment(point, a, b):
+    """``point`` 到线段 ``ab`` 的距离。"""
+    px, py = point
+    ax, ay = a
+    bx, by = b
+    dx, dy = bx - ax, by - ay
+    length_sq = dx * dx + dy * dy
+    if length_sq < 1e-9:
+        return math.hypot(px - ax, py - ay)
+    t = max(0.0, min(1.0, ((px - ax) * dx + (py - ay) * dy) / length_sq))
+    return math.hypot(px - (ax + t * dx), py - (ay + t * dy))
+
+
+def _h_wedge_tip(positions, center, ligands, atoms, segments):
+    """隐式氢楔形的尖端：候选方向里挑与骨架最宽敞的一个。
+
+    四面体第 4 个位置的投影方向不唯一（三个碳配体围出的任意扇区的
+    角平分线都合法），于是把方向均匀采样 12 个，逐个量尖端到既有
+    原子、既有键段的最小距离，取最宽敞者——避免楔形戳进骨架、把
+    尖端挤在邻键旁边。键长优先取满一格（与其余键等长），太挤时
+    退回 0.6 键长。
+    """
+    cx, cy = positions[center]
+    others = [point for point in atoms if point != (cx, cy)]
+    best = None
+    for length in (BOND_LENGTH, 0.6 * BOND_LENGTH):
+        for step in range(12):
+            angle = math.pi * step / 6.0
+            tip = (cx + length * math.cos(angle),
+                   cy + length * math.sin(angle))
+            clearance = min(
+                [math.hypot(tip[0] - x, tip[1] - y) for x, y in others]
+                + [_distance_to_segment(tip, a, b) for a, b in segments]
+            )
+            if best is None or clearance > best[0]:
+                best = (clearance, tip)
+        if best[0] >= 0.5 * BOND_LENGTH:
+            break
+    return best[1]
+
+
+def stereo_draw(skeleton, bits):
+    """按构型符号向量实现一份 2D 画法。
+
+    返回 ``{"positions", "wedges", "hashes", "h_wedges", "rs", "ze",
+    "notes"}``：``positions`` 是世界坐标（尚未平移装框），``wedges``/
+    ``hashes`` 是 ``(中心, 配体)`` 键的实心楔形/散列键，``h_wedges``
+    是 ``(中心, 尖端)`` 的隐式氢楔形；``rs``/``ze`` 只收录**确实实现
+    出来**的单元（键的 Z/E 与坐标一致、中心的画法与构型一致），实现
+    不出来的写进 ``notes``。
+
+    步骤：先逐双键把一端取代基反射到轴的另一侧实现 Z/E——晶格对自身
+    直线族镜像对称，键长键角不变；环内双键反射一侧等于整环镜像，翻
+    不过去，记入 notes。再逐手性中心从合法画法里挑楔形/散列（见
+    :func:`_center_options`），相邻中心不得重复标记同一根键（见
+    :func:`_pick_marks`）；各中心不必镜像整分子。
+    """
+    adjacency = skeleton.adjacency()
+    centers = stereocenters(skeleton)
+    dbonds = stereogenic_double_bonds(skeleton)
+    positions = layout(skeleton)
+    notes = []
+
+    bits_centers = bits[:len(centers)]
+    bits_bonds = bits[len(centers):]
+
+    for (u, v), bit in zip(dbonds, bits_bonds):
+        if _bond_ze_bit(positions, adjacency, u, v) == bit:
+            continue
+        for end, other in ((u, v), (v, u)):
+            candidate = dict(positions)
+            _reflect_across(candidate, (u, v),
+                            _side_nodes(adjacency, end, other))
+            if _positions_valid(skeleton, candidate) and \
+                    _bond_ze_bit(candidate, adjacency, u, v) == bit:
+                positions = candidate
+                break
+
+    wedges, hashes, h_wedges = [], [], []
+    rs, ze = {}, {}
+    atoms = list(positions.values())
+    segments = [(positions[u], positions[v]) for u, v, _ in skeleton.bonds]
+    centers_data = [(center, ligands, bit)
+                    for (center, ligands), bit in zip(centers, bits_centers)]
+    option_sets = [(center, _center_options(positions, center, ligands, bit))
+                   for center, ligands, bit in centers_data]
+    picked = _pick_marks(option_sets)
+    for (center, ligands, bit), (_, options), choice in zip(
+            centers_data, option_sets, picked):
+        if choice is None:
+            notes.append("手性中心 R/S 无法在平面画法下表达")
+            continue
+        style, target = choice
+        if style == "none":
+            pass
+        elif style == "h":
+            h_wedges.append(
+                (center, _h_wedge_tip(positions, center, ligands, atoms, segments))
+            )
+        elif style == "wedge":
+            wedges.append(target)
+        else:
+            hashes.append(target)
+        rs[center] = "R" if bit == 1 else "S"
+
+    for (u, v), bit in zip(dbonds, bits_bonds):
+        if _bond_ze_bit(positions, adjacency, u, v) == bit:
+            ze[(u, v)] = "Z" if bit == 1 else "E"
+        else:
+            notes.append("双键 Z/E 无法在平面画法下表达（环内双键）")
+
+    return {
+        "positions": positions,
+        "wedges": wedges,
+        "hashes": hashes,
+        "h_wedges": h_wedges,
+        "rs": rs,
+        "ze": ze,
+        "notes": notes,
+    }
+
+
+def stereoisomer_draws(skeleton):
+    """每个立体异构体一份画法：``[(bits, draw, label, meso), ...]``。
+
+    ``label`` 按单元顺序拼接（如 ``(R,S)``、``(Z)``、``(R,E)``——未给
+    原子编号，只按单元出现顺序区分），``meso`` 表示该构型与镜像相同。
+    """
+    units = _unit_descriptions(skeleton)
+    result = []
+    for bits in stereoisomer_bits(skeleton):
+        label = ""
+        if units:
+            label = "(" + ",".join(
+                ("R" if bit == 1 else "S") if kind == "center"
+                else ("Z" if bit == 1 else "E")
+                for (_, kind), bit in zip(units, bits)
+            ) + ")"
+        result.append((bits, stereo_draw(skeleton, bits), label,
+                       is_meso_configuration(skeleton, bits)))
+    return result

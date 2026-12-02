@@ -50,9 +50,10 @@ from .enumerate import (
     enumerate_isomers,
 )
 from .formula import FormulaError
+from .graph import GraphError
 from .server import WEB_MAX_CARBONS, serve
 from .smiles import to_smiles
-from .stereo import stereoisomer_count
+from .stereo import stereoisomer_count, stereoisomer_draws
 
 
 def _use_utf8_stdout():
@@ -95,7 +96,26 @@ def _table_title(isomer_set, kind):
     )
 
 
-def _print_table(isomers, title):
+def _row_for(isomer, index_text, stereo_text):
+    info = describe(isomer.skeleton)
+    types = " ".join(
+        "{}×{}".format(name, value) for name, value in info["carbon_types"].items()
+    )
+    return (
+        index_text,
+        to_smiles(isomer.skeleton),
+        str(info["longest_chain"]),
+        str(info["branch_points"]),
+        str(info["ring_size"]) if info["ring_size"] else "-",
+        ("端烯" if info["terminal_double_bond"] else "内烯")
+        if info["double_bond"]
+        else "-",
+        types,
+        stereo_text,
+    )
+
+
+def _print_table(isomers, title, stereo=False):
     if not isomers:
         print(title)
         print("没有符合条件的异构体。")
@@ -103,24 +123,21 @@ def _print_table(isomers, title):
     headers = ("#", "SMILES", "最长链", "支化点", "环", "双键", "碳类型", "立体")
     rows = []
     for index, isomer in enumerate(isomers, 1):
-        info = describe(isomer.skeleton)
-        types = " ".join(
-            "{}×{}".format(name, value) for name, value in info["carbon_types"].items()
-        )
-        rows.append(
-            (
-                str(index),
-                to_smiles(isomer.skeleton),
-                str(info["longest_chain"]),
-                str(info["branch_points"]),
-                str(info["ring_size"]) if info["ring_size"] else "-",
-                ("端烯" if info["terminal_double_bond"] else "内烯")
-                if info["double_bond"]
-                else "-",
-                types,
-                str(stereoisomer_count(isomer.skeleton)),
-            )
-        )
+        count = stereoisomer_count(isomer.skeleton)
+        draws = []
+        if stereo and count > 1:
+            try:
+                draws = stereoisomer_draws(isomer.skeleton)
+            except GraphError:
+                draws = []
+        if len(draws) <= 1:
+            rows.append(_row_for(isomer, str(index), str(count)))
+            continue
+        for j, (_, _draw, label, meso) in enumerate(draws, 1):
+            rows.append(_row_for(
+                isomer, "{}-{}".format(index, j),
+                label + ("（meso）" if meso else ""),
+            ))
     widths = [
         max(display_width(headers[c]), *(display_width(row[c]) for row in rows))
         for c in range(len(headers))
@@ -152,12 +169,23 @@ def command_list(args):
             record = data_module.lookup(item["smiles"])
             if record:
                 item["properties"] = data_module.property_text(record)
+        if args.stereo:
+            for index, iso in enumerate(chosen):
+                if payload[index]["stereoisomers"] > 1:
+                    try:
+                        draws = stereoisomer_draws(iso.skeleton)
+                    except GraphError:
+                        draws = []
+                    payload[index]["stereo_isomers"] = [
+                        {"label": label, "meso": meso, "notes": draw["notes"]}
+                        for _, draw, label, meso in draws
+                    ]
         print(json.dumps({"formula": str(isomer_set.formula), "isomers": payload},
                          ensure_ascii=False, indent=2))
         return 0
     title = _table_title(isomer_set, args.kind)
     shown = chosen[: args.max_render]
-    _print_table(shown, title)
+    _print_table(shown, title, stereo=args.stereo)
     if len(chosen) > args.max_render:
         print(
             "\n（仅显示前 {} 个，共 {} 个；用 --max-render 调整或 --json 导出全部）".format(
@@ -489,7 +517,7 @@ GALLERY_TEMPLATE = """<!DOCTYPE html>
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="isomer",
-        description="有机构造异构体枚举器（烷烃 / 单烯烃 / 环烷烃）",
+        description="有机构造异构体枚举器（烷烃 / 单烯烃 / 环烷烃 / 炔烃 / 二烯烃 / 环烯烃 / 双环烷烃，含 R/S 与 Z/E 立体化学）",
     )
     parser.add_argument("--version", action="version", version="isomer " + __version__)
     sub = parser.add_subparsers(dest="command")
@@ -521,6 +549,10 @@ def build_parser():
     sp = sub.add_parser("list", help="列出异构体（表格或 JSON）")
     add_common(sp)
     sp.add_argument("--json", action="store_true", help="以 JSON 输出全部结果")
+    sp.add_argument(
+        "--stereo", action="store_true",
+        help="把每个立体异构体分别列出（Z/E 反射画法、R/S 楔形/散列键）",
+    )
     sp.set_defaults(func=command_list)
 
     sp = sub.add_parser("count", help="只统计各类异构体数量")
