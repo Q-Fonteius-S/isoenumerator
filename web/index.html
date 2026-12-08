@@ -1,0 +1,163 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>IsomerEnumerator · 构造异构体与配合物立体异构体枚举器</title>
+<link rel="stylesheet" href="/style.css">
+</head>
+<body>
+
+<header>
+  <h1>IsomerEnumerator</h1>
+  <p class="tagline">
+    两个面板：<strong>构造异构体</strong>——输入碳氢分子式（不饱和度 0–2），枚举全部
+    构造异构体，画键线式碳骨架、给出 SMILES 和化学描述符，可选标注
+    <strong>R/S</strong> 与 <strong>Z/E</strong> 立体化学并给出立体异构体数；
+    <strong>配合物立体异构体</strong>——在配位多面体顶点上排布配体，枚举几何异构体
+    并用旋转群 / 对称群判定<strong>光学异构体（对映体）</strong>。
+  </p>
+</header>
+
+<nav class="tabs" id="tabs">
+  <button type="button" class="tab active" data-panel="panel-organic">构造异构体</button>
+  <button type="button" class="tab" data-panel="panel-complex">配合物立体异构体</button>
+</nav>
+
+<section class="panel" id="panel-organic">
+  <section class="controls">
+    <form id="query-form">
+      <label class="field">
+        <span>分子式</span>
+        <input id="formula" name="formula" value="C6H12" autocomplete="off"
+               placeholder="例如 C6H14" required>
+      </label>
+
+      <label class="field">
+        <span>类别</span>
+        <select id="kind" name="kind">
+          <option value="all">全部</option>
+          <option value="alkane">烷烃（无环饱和）</option>
+          <option value="alkene">单烯烃（一个 C=C）</option>
+          <option value="alkyne">炔烃（一个 C≡C）</option>
+          <option value="diene">二烯烃（两个 C=C）</option>
+          <option value="cycloalkane">环烷烃（一个环）</option>
+          <option value="cycloalkene">环烯烃（一个环 + 一个 C=C）</option>
+          <option value="bicyclic">双环烷烃（两个环）</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>最多渲染</span>
+        <input id="max-render" name="max_render" type="number" value="60" min="1" max="400">
+      </label>
+
+      <label class="field check">
+        <input id="show-hydrogens" name="show_hydrogens" type="checkbox">
+        <span>标出氢原子数</span>
+      </label>
+
+      <label class="field check">
+        <input id="show-rs" name="show_rs" type="checkbox">
+        <span>显示 R/S 标注</span>
+      </label>
+
+      <label class="field check">
+        <input id="show-ze" name="show_ze" type="checkbox">
+        <span>显示 Z/E 标注</span>
+      </label>
+
+      <label class="field check">
+        <input id="expand-stereo" name="expand_stereo" type="checkbox" checked>
+        <span>立体异构体分别显示</span>
+      </label>
+
+      <button type="submit">枚举</button>
+    </form>
+
+    <div class="presets" id="presets"></div>
+  </section>
+</section>
+
+<section class="panel" id="panel-complex" hidden>
+  <section class="controls">
+    <form id="complex-form">
+      <label class="field">
+        <span>构型</span>
+        <select id="complex-geometry" name="geometry">
+          <option value="octahedral">八面体（配位数 6）</option>
+          <option value="tetrahedral">四面体（配位数 4）</option>
+          <option value="square_planar">平面正方形（配位数 4）</option>
+          <option value="trigonal_bipyramidal">三角双锥（配位数 5）</option>
+          <option value="square_pyramidal">四方锥（配位数 5）</option>
+          <option value="trigonal_prismatic">三棱柱（配位数 6）</option>
+        </select>
+      </label>
+
+      <label class="field">
+        <span>单齿配体</span>
+        <input id="complex-ligands" name="ligands" value="A:2,B:2,C:2"
+               autocomplete="off" placeholder="如 NH3:4,Cl:2">
+      </label>
+
+      <label class="field">
+        <span>双齿配体（可选）</span>
+        <input id="complex-bidentate" name="bidentate" value=""
+               autocomplete="off" placeholder="如 en:2（占相邻两配位点）">
+      </label>
+
+      <button type="submit">枚举</button>
+    </form>
+
+    <div class="presets" id="complex-presets"></div>
+  </section>
+  <section id="rotate-control" class="rotate-control" hidden>
+    <label class="rotate-field">
+      <span id="rotate-label">旋转 0°</span>
+      <input id="rotate-slider" type="range" min="0" max="15" step="1" value="0">
+    </label>
+    <label class="rotate-auto-field">
+      <input id="rotate-auto" type="checkbox">
+      <span>自动旋转</span>
+    </label>
+    <span class="rotate-hint">在图上按住左右拖动也可以旋转</span>
+  </section>
+</section>
+
+<div id="message" class="message" role="status" hidden></div>
+
+<section id="summary" class="summary" hidden>
+  <div class="summary-main">
+    <strong id="summary-formula"></strong>
+    <span id="summary-total"></span>
+    <span id="summary-breakdown"></span>
+    <span id="summary-timing"></span>
+  </div>
+  <label class="filter">
+    <span>筛选</span>
+    <input id="filter" type="search" placeholder="例如 CC(C) 只看带支链的" autocomplete="off">
+  </label>
+</section>
+
+<section id="data-cards" class="data-cards" hidden></section>
+
+<main id="grid" class="grid"></main>
+
+<footer>
+  <p>
+    有机部分画<strong>键线式</strong>（键落在 60° 晶格上，键角只用于可读性），区分
+    <strong>构造异构体</strong>；R/S 按骨架式约定（低优先配体视为朝向纸面后方），
+    Z/E 取双键两端高优先取代基同侧为 Z。配合物部分把配体排布建模为多面体顶点染色：
+    旋转等价（旋转群 R）合并为同一几何异构体，与镜像旋转不等价（对称群 F 判定）的
+    标记为<strong>手性</strong>，一对对映体并排画出。双齿配体占两个相邻配位点（画螯合弧线）。
+  </p>
+  <p>
+    配合物物性数据卡片摘自 Landolt-Börnstein II/27A（Springer，2007）的公开章节数据页，
+    每张卡片标注章节号与 DOI；仅用于本课程作业的非商业教学演示，数值照抄原表
+    （|χm| 以正值打印，SI 列 = 4π × cgs 列）。
+  </p>
+</footer>
+
+<script src="/app.js"></script>
+</body>
+</html>

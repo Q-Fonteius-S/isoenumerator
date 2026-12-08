@@ -1,0 +1,258 @@
+{
+  "meta": {
+    "title": "精选配合物摩尔抗磁磁化率数据卡片",
+    "source_title": "Landolt-Börnstein Numerical Data and Functional Relationships in Science and Technology, New Series II/27A: Diamagnetic Susceptibility and Anisotropy of Inorganic and Organometallic Compounds",
+    "publisher": "Springer",
+    "year": 2007,
+    "website": "https://materials.springer.com/lb/docs/sm_lbs_978-3-540-44694-1_1",
+    "accessed": "2026-11-25",
+    "copyright": "© Springer 2007",
+    "card_count": 12,
+    "quantity": {
+      "name_zh": "摩尔抗磁磁化率 χm",
+      "unit_cgs": "10⁻⁶ cm³ mol⁻¹",
+      "unit_si": "10⁻⁶ m³ mol⁻¹"
+    },
+    "notes": [
+      "本文件是 Landolt-Börnstein II/27A 卷的精选摘录：从公开的章节数据页（materials.springer.com）人工挑选 12 种教科书常见配合物，每张卡片对应一个章节并标注章节号与 DOI（10.1007/978-3-540-44694-1_<章节号+1>）。",
+      "数值均照抄原表（Measured 实测列与 SI Unit 列）；原表同时打印 cgs 列与 SI 列，两列满足 χ_SI = 4π × χ_cgs。",
+      "原表以正值打印 |χm|；按该卷 General 章节的约定，抗磁性物质的磁化率为负值。",
+      "原表 Remark 列的说明（如温度区间、溶解介质）以中文转述并注明“表中备注”；多值卡片的数值与条件按原表行序配对。",
+      "参考文献列表照抄各章节的 References 栏。",
+      "数据仅用于本课程作业的非商业教学演示；如需再分发，请联系 Springer Nature（journalpermissions@springernature.com）。"
+    ]
+  },
+  "cards": [
+    {
+      "name_zh": "六氨合钴(III)氯化物",
+      "formula": "[Co(NH3)6]Cl3",
+      "geometry": "octahedral",
+      "ligands": {"NH3": 6},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 605,
+      "doi": "10.1007/978-3-540-44694-1_606",
+      "remark": "",
+      "values": [
+        {"cgs": 87.7, "si": 1102.514, "refs": [704, 708, 655, 721]}
+      ],
+      "references": {
+        "655": "Berckmann, S., Zocher, H.: Z. Physik. Chem. 124 (1926) 318.",
+        "704": "Belova, V.I., Syrkin, Y.K.: Izv. Sektora Plating i Blagorodn. Metal., Inst. Obshch. i. Neorgan. Khim., Akad. Nauk SSSR 30 (1955) 109.",
+        "708": "Friedmann, H.L., Hunt, J.P., Plane, R.A., Taube, H.: J. Am. Chem. Soc. 73 (1951) 4028.",
+        "721": "Cotton-Feytis, E.: Ann. Chim. 4 (1925) 9."
+      }
+    },
+    {
+      "name_zh": "二氯·四氨合钴(III)氯化物",
+      "formula": "[CoCl2(NH3)4]Cl",
+      "geometry": "octahedral",
+      "ligands": {"Cl": 2, "NH3": 4},
+      "bidentate": {},
+      "isomer_note": "顺式/反式（原表同一行列出 cis- 与 trans-，共用同一实测值）",
+      "chapter": 602,
+      "doi": "10.1007/978-3-540-44694-1_603",
+      "remark": "",
+      "values": [
+        {"cgs": 34.8, "si": 437.486, "refs": [704, 721]}
+      ],
+      "references": {
+        "704": "Belova, V.I., Syrkin, Y.K.: Izv. Sektora Plating i Blagorodn. Metal., Inst. Obshch. i. Neorgan. Khim., Akad. Nauk SSSR 30 (1955) 109.",
+        "721": "Cotton-Feytis, E.: Ann. Chim. 4 (1925) 9."
+      }
+    },
+    {
+      "name_zh": "一氯·五氨合钴(III)氯化物",
+      "formula": "[CoCl(NH3)5]Cl2",
+      "geometry": "octahedral",
+      "ligands": {"Cl": 1, "NH3": 5},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 603,
+      "doi": "10.1007/978-3-540-44694-1_604",
+      "remark": "",
+      "values": [
+        {"cgs": 62.9, "si": 790.743, "refs": [704, 655, 721]}
+      ],
+      "references": {
+        "655": "Berckmann, S., Zocher, H.: Z. Physik. Chem. 124 (1926) 318.",
+        "704": "Belova, V.I., Syrkin, Y.K.: Izv. Sektora Plating i Blagorodn. Metal., Inst. Obshch. i. Neorgan. Khim., Akad. Nauk SSSR 30 (1955) 109.",
+        "721": "Cotton-Feytis, E.: Ann. Chim. 4 (1925) 9."
+      }
+    },
+    {
+      "name_zh": "三(乙二胺)合钴(III)氯化物",
+      "formula": "[Co(en)3]Cl3",
+      "geometry": "octahedral",
+      "ligands": {},
+      "bidentate": {"en": 3},
+      "isomer_note": "Δ/Λ 对映体（en 为乙二胺双齿配体）",
+      "chapter": 536,
+      "doi": "10.1007/978-3-540-44694-1_537",
+      "remark": "",
+      "values": [
+        {"cgs": 137.2, "si": 1724.800, "refs": [704]}
+      ],
+      "references": {
+        "704": "Belova, V.I., Syrkin, Y.K.: Izv. Sektora Plating i Blagorodn. Metal., Inst. Obshch. i. Neorgan. Khim., Akad. Nauk SSSR 30 (1955) 109."
+      }
+    },
+    {
+      "name_zh": "六氰合钴(III)酸钾",
+      "formula": "K3[Co(CN)6]",
+      "geometry": "octahedral",
+      "ligands": {"CN": 6},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 529,
+      "doi": "10.1007/978-3-540-44694-1_530",
+      "remark": "197...297 K（表中备注，温度区间）",
+      "values": [
+        {"cgs": 132.0, "si": 1659.429, "refs": [707, 708, 709]},
+        {"cgs": 103.0, "si": 1294.857, "refs": [604, 665]}
+      ],
+      "references": {
+        "518": "Kanekar, C.R., Nipankar, S.V.: J. Indian Chem. Soc. 43 (1966) 397.",
+        "604": "Ray, P., Bhar, H.: J. Indian Chem. Soc. 5 (1928) 497.",
+        "665": "Biltz, W.: Z. Anorg. Allgem. Chem. 170 (1928) 161.",
+        "707": "Perakis, N., Karantassis, T.: Compt. Rend. 234 (1952) 1759.",
+        "708": "Friedmann, H.L., Hunt, J.P., Plane, R.A., Taube, H.: J. Am. Chem. Soc. 73 (1951) 4028.",
+        "709": "Kido, K., Watanabe, T.: J. Phys. Soc. Jpn. 14 (1959) 1217."
+      }
+    },
+    {
+      "name_zh": "六氰合铁(II)酸钾（亚铁氰化钾）",
+      "formula": "K4[Fe(CN)6]",
+      "geometry": "octahedral",
+      "ligands": {"CN": 6},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 887,
+      "doi": "10.1007/978-3-540-44694-1_888",
+      "remark": "in aqueous solution（表中备注，水溶液测定）",
+      "values": [
+        {"cgs": 130.0, "si": 1634.286, "refs": [663, 551, 664, 665, 662, 655, 666]},
+        {"cgs": 134.0, "si": 1684.571, "refs": [663, 551, 664, 665, 662, 655, 666]},
+        {"cgs": 158.0, "si": 1986.286, "refs": [663, 551, 664, 665, 662, 655, 666]}
+      ],
+      "references": {
+        "512": "Kanekar, C.R., Nipankar, S.V.: Indian J. Chem. 5 (1967) 34.",
+        "551": "Raychaudhuri, D.P., Sengupta, P.N.: Indian J. Phys. 10 (1936) 253.",
+        "655": "Berckmann, S., Zocher, H.: Z. Physik. Chem. 124 (1926) 318.",
+        "662": "Welo, L.A.: Phil. Mag. 6 (1928) 481.",
+        "663": "Simon, A., Knauer, H.: Z. Elektrochem. 46 (1940) 13.",
+        "664": "Flordal, M., Frivold, O.E.: Ann. Physik 23 (1935) 425.",
+        "665": "Biltz, W.: Z. Anorg. Allgem. Chem. 170 (1928) 161.",
+        "666": "Ishiwara, T.: Sci. Rept. Res. Inst. Tohoku Univ. 3 (1914) 303."
+      }
+    },
+    {
+      "name_zh": "顺式二氯·二氨合铂(II)（顺铂）",
+      "formula": "cis-[PtCl2(NH3)2]",
+      "geometry": "square_planar",
+      "ligands": {"Cl": 2, "NH3": 2},
+      "bidentate": {},
+      "isomer_note": "顺式",
+      "chapter": 1911,
+      "doi": "10.1007/978-3-540-44694-1_1912",
+      "remark": "",
+      "values": [
+        {"cgs": 99.1, "si": 1245.829, "refs": [803, 798]}
+      ],
+      "references": {
+        "798": "Dorfman, Y.G., Kikoin, T.: Physik Z. Sowjetunion 3 (1933) 421.",
+        "803": "Syrkin, Y.K., Belova, V.I.: Zh. Fiz. Khim. 23 (1949) 664."
+      }
+    },
+    {
+      "name_zh": "反式二氯·二氨合铂(II)",
+      "formula": "trans-[PtCl2(NH3)2]",
+      "geometry": "square_planar",
+      "ligands": {"Cl": 2, "NH3": 2},
+      "bidentate": {},
+      "isomer_note": "反式",
+      "chapter": 1912,
+      "doi": "10.1007/978-3-540-44694-1_1913",
+      "remark": "",
+      "values": [
+        {"cgs": 99.4, "si": 1249.600, "refs": [803, 798]}
+      ],
+      "references": {
+        "798": "Dorfman, Y.G., Kikoin, T.: Physik Z. Sowjetunion 3 (1933) 421.",
+        "803": "Syrkin, Y.K., Belova, V.I.: Zh. Fiz. Khim. 23 (1949) 664."
+      }
+    },
+    {
+      "name_zh": "四氯合铂(II)酸钾",
+      "formula": "K2[PtCl4]",
+      "geometry": "square_planar",
+      "ligands": {"Cl": 4},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 1941,
+      "doi": "10.1007/978-3-540-44694-1_1942",
+      "remark": "",
+      "values": [
+        {"cgs": 145.2, "si": 1825.371, "refs": [805, 798, 721]}
+      ],
+      "references": {
+        "721": "Cotton-Feytis, E.: Ann. Chim. 4 (1925) 9.",
+        "798": "Dorfman, Y.G., Kikoin, T.: Physik Z. Sowjetunion 3 (1933) 421.",
+        "805": "Belova, V.I., Pacukova, N.N.: Izv. Sektora Fiz. Khim. Analiza, Inst. Obshch. Neorgan. Khim., Akad. Nauk SSSR 26 (1955) 132."
+      }
+    },
+    {
+      "name_zh": "四氰合镍(II)酸钾",
+      "formula": "K2[Ni(CN)4]",
+      "geometry": "square_planar",
+      "ligands": {"CN": 4},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 1303,
+      "doi": "10.1007/978-3-540-44694-1_1304",
+      "remark": "",
+      "values": [
+        {"cgs": 63.0, "si": 792.000, "refs": [604, 760]}
+      ],
+      "references": {
+        "604": "Ray, P., Bhar, H.: J. Indian Chem. Soc. 5 (1928) 497.",
+        "760": "Biltz, W.: Z. Anorg. Allgem. Chem. 170 (1928) 161."
+      }
+    },
+    {
+      "name_zh": "四碘合汞(II)酸钾",
+      "formula": "K2[HgI4]",
+      "geometry": "tetrahedral",
+      "ligands": {"I": 4},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 1211,
+      "doi": "10.1007/978-3-540-44694-1_1212",
+      "remark": "条件与数值按原表行序配对",
+      "values": [
+        {"cgs": 261.0, "si": 3281.143, "condition": "dissolved in water（表中备注，水溶液）", "refs": [200]},
+        {"cgs": 273.0, "si": 3432.000, "condition": "dissolved in ethyl alcohol（表中备注，乙醇溶液）", "refs": [200]}
+      ],
+      "references": {
+        "200": "Sahney, R.C., Aggarwal, S.L., Singh, M.: J. Ind. Chem. Soc. 23 (1946) 177."
+      }
+    },
+    {
+      "name_zh": "五羰基铁",
+      "formula": "Fe(CO)5",
+      "geometry": "trigonal_bipyramidal",
+      "ligands": {"CO": 5},
+      "bidentate": {},
+      "isomer_note": "",
+      "chapter": 880,
+      "doi": "10.1007/978-3-540-44694-1_881",
+      "remark": "",
+      "values": [
+        {"cgs": 94.0, "si": 1181.714, "refs": [655]}
+      ],
+      "references": {
+        "655": "Berckmann, S., Zocher, H.: Z. Physik. Chem. 124 (1926) 318."
+      }
+    }
+  ]
+}
