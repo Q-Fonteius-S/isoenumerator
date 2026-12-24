@@ -30,10 +30,13 @@
 * **θ 图**：两个 3 度顶点 u、v 被三条内部不相交的路径连接。同构群 =
   S3（置换三条路径）× Z2（u↔v 整体反转三条路径的读出方向）。路径反转
   **不是**独立的：单独反转一条路径相当于把悬挂树错位，不是合法同构，
-  所以规范形取 6×2 个拼接串的最小值。
-* **8 字形**：一个 4 度顶点连着两个环。同构群 = Z2（交换两环）×各环的
-  二面体群，规范形 = 两个环项链最小表示排序。
-* **哑铃型**：两个 3 度顶点 a、b 各在一个环上，中间由桥路径连接。
+  所以规范形取 6×2 个拼接串的最小值。u、v 自己的悬挂树必须跟着读出方向
+  一起交换，不能单独排序，否则"取代基靠近哪个桥头"的信息会丢失。
+* **8 字形**：一个 4 度顶点连着两个环。公共顶点把每个环钉死，环上其余
+  顶点排成一段**路径**而不是项链，合法对称只有翻转、没有旋转。同构群 =
+  Z2（交换两环）× 各环的翻转 Z2，规范形 = 两段路径最小表示排序。
+* **哑铃型**：两个 3 度顶点 a、b 各在一个环上，中间由桥路径连接（桥可以
+  没有中间碳，即 a、b 直接成键，如联环丙烷）。
   同构群 = 各环"保附着点的二面体子群"（旋转 + 穿附着点翻转）×
   Z2（两环互换 + 桥反转同时发生），规范形取 2×2 种拼接的最小值。
 
@@ -60,14 +63,18 @@ from .graph import GraphError
 BOND_MARK = {1: "-", 2: "=", 3: "#"}
 
 
-def _key_builder(adjacency, excluded=frozenset()):
+def _key_builder(adjacency, excluded=frozenset(), labels=None):
     """构造一个带记忆化的 ``descend(node, parent)`` 函数。
 
     ``descend(node, parent)`` 返回"删去边 (node, parent) 后，node 所在连通块
     以 node 为根"的规范串。``excluded`` 中的边视为不存在（算悬挂树时用来
     屏蔽环边）。记忆化的键是定向边，因此每个值只算一次。
+
+    ``labels`` 是可选的 ``{顶点: 标记字符}``，写在该顶点左括号之后，用来
+    区分构造相同但构型不同的顶点（见 :mod:`isomer.stereo`）。
     """
     memo = {}
+    labels = labels or {}
 
     def descend(node, parent):
         cached = memo.get((node, parent))
@@ -81,7 +88,7 @@ def _key_builder(adjacency, excluded=frozenset()):
                 continue
             parts.append(BOND_MARK[order] + descend(neighbour, node))
         parts.sort()
-        value = "(" + "".join(parts) + ")"
+        value = "(" + labels.get(node, "") + "".join(parts) + ")"
         memo[(node, parent)] = value
         return value
 
@@ -93,15 +100,24 @@ def rooted_key(adjacency, root, excluded=frozenset()):
     return _key_builder(adjacency, excluded)(root, -1)
 
 
-def acyclic_canonical_from_adjacency(adjacency):
+def acyclic_canonical_from_adjacency(adjacency, labels=None):
     """无环骨架（树）的规范形：对所有可能的根取最小规范串。"""
-    descend = _key_builder(adjacency)
+    descend = _key_builder(adjacency, labels=labels)
     return min(descend(root, -1) for root in range(len(adjacency)))
 
 
-def acyclic_canonical(skeleton):
+def acyclic_canonical(skeleton, labels=None):
     """:func:`acyclic_canonical_from_adjacency` 接受骨架对象的便捷封装。"""
-    return acyclic_canonical_from_adjacency(skeleton.adjacency())
+    return acyclic_canonical_from_adjacency(skeleton.adjacency(), labels)
+
+
+def path_min(beads):
+    """路径上珠子序列的最小表示：只允许整体翻转，不允许旋转。
+
+    8 字形核心里，每个环去掉公共顶点后剩下的就是这样一段路径。
+    """
+    flipped = beads[::-1]
+    return flipped if flipped < beads else beads
 
 
 def necklace_min(beads):
@@ -152,7 +168,7 @@ def ring_necklace_min(trees, marks):
     return best
 
 
-def unicyclic_canonical(skeleton):
+def unicyclic_canonical(skeleton, labels=None):
     """单环骨架的规范形：环长 + "悬挂树/环边键级"项链的最小表示。
 
     环边键级必须进规范形：否则"双键在环上不同位置"的环烯烃（如
@@ -171,7 +187,7 @@ def unicyclic_canonical(skeleton):
         ring_order[(min(u, v), max(u, v))] = next(
             order for w, order in adjacency[u] if w == v
         )
-    descend = _key_builder(adjacency, frozenset(ring_edges))
+    descend = _key_builder(adjacency, frozenset(ring_edges), labels)
     trees = [descend(vertex, -1) for vertex in cycle]
     marks = [
         BOND_MARK[ring_order[(min(cycle[i], cycle[(i + 1) % size]),
@@ -268,7 +284,7 @@ def _theta_path_keys(adjacency, alive, u, v, descend):
     return keys
 
 
-def bicyclic_canonical(skeleton):
+def bicyclic_canonical(skeleton, labels=None):
     """双环骨架（圈秩 2）的规范形。
 
     剥叶后核心只有三种形态（度数和 = 2n+2 且最小度 ≥ 2 决定）：
@@ -276,9 +292,11 @@ def bicyclic_canonical(skeleton):
     * **θ 图**：两个 3 度顶点 u、v 被三条内部不相交的路径连接。同构群 =
       S3（任意置换三条路径）× Z2（u↔v 整体反转三条路径的读出方向）。
       注意路径反转**不是**独立的：单独反转一条路径相当于把悬挂树错位，
-      不是合法同构，所以规范形取 6×2 个拼接串的最小值。
+      不是合法同构，所以规范形取 6×2 个拼接串的最小值；桥头 u、v 的
+      悬挂树随读出方向一起交换。
     * **8 字形**：一个 4 度顶点连着两个环。同构群 = Z2（交换两环）×
-      各环的二面体群，规范形 = 两个环项链最小表示排序。
+      各环的翻转 Z2（公共顶点固定，不能旋转），规范形 = 两段路径最小
+      表示排序。
     * **哑铃型**：两个 3 度顶点 a、b 各在一个环上，中间由桥路径连接。
       同构群 = 各环"保附着点的二面体子群"（旋转 + 穿附着点翻转）×
       Z2（两环互换 + 桥反转同时发生），规范形取 2×2 种拼接的最小值。
@@ -295,7 +313,7 @@ def bicyclic_canonical(skeleton):
                 core_edges.add((u, v))
     if len(core_edges) != len(core) + 1:
         raise GraphError("核心不是双环结构")
-    descend = _key_builder(adjacency, frozenset(core_edges))
+    descend = _key_builder(adjacency, frozenset(core_edges), labels)
 
     deg3 = [u for u in core if _core_degree(adjacency, alive, u) == 3]
     deg4 = [u for u in core if _core_degree(adjacency, alive, u) == 4]
@@ -318,16 +336,18 @@ def bicyclic_canonical(skeleton):
             seen.update(path)
             beads = [descend(x, -1) for x in path]
             cycles.append("{}:{}".format(len(path),
-                                         ",".join(necklace_min(beads))))
+                                         ",".join(path_min(beads))))
         if len(cycles) != 2:
             raise GraphError("8 字形核心应有恰好两个环")
-        return "B:8|" + ",".join(sorted(cycles))
+        # 公共顶点四个价全在环上，没有悬挂树，但可能带标记，所以也写进去
+        return "B:8|" + descend(w, -1) + "|" + ",".join(sorted(cycles))
 
     if len(deg3) == 2:
         u, v = deg3
         keys = _theta_path_keys(adjacency, alive, u, v, descend)
         if keys is not None and len(keys) == 3:
             best = None
+            ends = (descend(u, -1), descend(v, -1))
             for perm in permutations(range(3)):
                 for flip in (False, True):
                     parts = []
@@ -336,11 +356,12 @@ def bicyclic_canonical(skeleton):
                         if flip:
                             seq = seq[::-1]
                         parts.append("{}:{}".format(length, ",".join(seq)))
-                    candidate = ",".join(parts)
+                    # 桥头跟着读出方向走：正读是 u→v，反读是 v→u
+                    near, far = ends[::-1] if flip else ends
+                    candidate = near + "|" + ",".join(parts) + "|" + far
                     if best is None or candidate < best:
                         best = candidate
-            endpoints = ",".join(sorted((descend(u, -1), descend(v, -1))))
-            return "B:θ|" + best + "|" + endpoints
+            return "B:θ|" + best
         # 不是 θ 图：哑铃型
         a, b = deg3
         return _dumbbell_canonical(adjacency, alive, a, b, descend)
@@ -360,7 +381,7 @@ def _dumbbell_canonical(adjacency, alive, a, b, descend):
         path = _walk_path(adjacency, alive, start, a, b)
         if path is not None:
             # 从 a 出发能走到 b 的邻居只可能是桥（环上的邻居走到 a 就会
-            # 遇到岔路返回 None；L=0 时 a 与 b 直达，返回空序列）。
+            # 遇到岔路返回 None；a、b 直接成键时返回空序列，即桥长 0）。
             bridge = path
             continue
         cycle_path = _walk_path(adjacency, alive, start, a, a)
@@ -394,14 +415,17 @@ def _dumbbell_canonical(adjacency, alive, a, b, descend):
     )
 
 
-def canonical(skeleton):
-    """任意受支持骨架的规范形。同构的骨架返回相同字符串，反之亦然。"""
+def canonical(skeleton, labels=None):
+    """任意受支持骨架的规范形。同构的骨架返回相同字符串，反之亦然。
+
+    给出 ``labels``（``{顶点: 标记字符}``）时，判定的是"保持标记的同构"。
+    """
     if skeleton.is_tree():
-        return "T:" + acyclic_canonical(skeleton)
+        return "T:" + acyclic_canonical(skeleton, labels)
     if skeleton.is_unicyclic():
-        return "U:" + unicyclic_canonical(skeleton)
+        return "U:" + unicyclic_canonical(skeleton, labels)
     if skeleton.bond_count == skeleton.n + 1 and skeleton.is_connected():
-        return bicyclic_canonical(skeleton)
+        return bicyclic_canonical(skeleton, labels)
     raise GraphError(
         "骨架有 {} 个顶点和 {} 条键，圈秩超出支持范围（0、1 或 2）".format(
             skeleton.n, skeleton.bond_count

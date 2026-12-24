@@ -14,7 +14,7 @@
 
 import _bootstrap  # noqa: F401  —— 必须在导入 isomer 之前执行
 
-from itertools import combinations, permutations
+from itertools import combinations, permutations, product
 
 from isomer.graph import GraphError, Skeleton
 
@@ -87,6 +87,48 @@ def permutation_invariant(skeleton):
         if best is None or relabelled < best:
             best = relabelled
     return best
+
+
+def colour_invariant(skeleton):
+    """与 :func:`permutation_invariant` 同义，但只排列"看起来一样"的顶点。
+
+    先做颜色细化（反复用"自己的颜色 + 邻居的键级与颜色"重新分类），同构
+    映射必然保持颜色，所以只需在每个颜色类内部取全排列。结果仍是精确的
+    同构不变量，n = 8 也很快，且同样不依赖 ``isomer.canonical``。
+    """
+    adjacency = skeleton.adjacency()
+    colours = [0] * skeleton.n
+    while True:
+        described = [
+            (colours[i], tuple(sorted((o, colours[v]) for v, o in adjacency[i])))
+            for i in range(skeleton.n)
+        ]
+        rank = {value: k for k, value in enumerate(sorted(set(described)))}
+        refined = [rank[value] for value in described]
+        if len(rank) == len(set(colours)):
+            break
+        colours = refined
+    classes = [[i for i in range(skeleton.n) if refined[i] == c]
+               for c in sorted(set(refined))]
+    best = None
+    for choice in product(*(permutations(group) for group in classes)):
+        position = {vertex: k for k, vertex in enumerate(
+            vertex for group in choice for vertex in group)}
+        relabelled = tuple(sorted(
+            (min(position[u], position[v]), max(position[u], position[v]), order)
+            for u, v, order in skeleton.bonds))
+        if best is None or relabelled < best:
+            best = relabelled
+    return best
+
+
+def add_ring_bond(skeleton):
+    """在骨架里任选两个不相邻、都还有氢的碳加一根单键，产出全部结果。"""
+    valences = skeleton.valences()
+    bonded = {(u, v) for u, v, _ in skeleton.bonds}
+    for u, v in complete_graph_edges(skeleton.n):
+        if (u, v) not in bonded and valences[u] < 4 and valences[v] < 4:
+            yield Skeleton(skeleton.n, list(skeleton.bonds) + [(u, v, 1)])
 
 
 def brute_force_unique(carbons, kind, invariant=None):
