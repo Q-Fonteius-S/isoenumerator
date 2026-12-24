@@ -117,7 +117,10 @@ def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
         limit = WEB_MAX_CARBONS
     if kind not in VALID_KINDS:
         raise FormulaError("类别必须是 {} 之一，收到 {!r}".format("/".join(VALID_KINDS), kind))
-    max_render = max(1, min(int(max_render), HARD_MAX_RENDER))
+    try:
+        max_render = max(1, min(int(max_render), HARD_MAX_RENDER))
+    except (TypeError, ValueError, OverflowError):
+        raise FormulaError("max_render 必须是整数，收到 {!r}".format(max_render))
 
     started = time.time()
     isomer_set = _CACHE.get(formula, limit)

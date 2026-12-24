@@ -327,6 +327,14 @@ class TestHttpRoundTrip(unittest.TestCase):
         self.assertEqual(status, 400)
         self.assertIn("JSON 对象", payload["error"])
 
+    def test_non_integer_max_render_is_400(self):
+        for value in ("abc", None, [1]):
+            with self.subTest(value=value):
+                status, payload = self.post(
+                    "/api/enumerate", {"formula": "C5H12", "max_render": value})
+                self.assertEqual(status, 400)
+                self.assertIn("max_render", payload["error"])
+
     def test_empty_body_is_400(self):
         status, payload = self.post("/api/enumerate", b"", raw=True)
         self.assertEqual(status, 400)
