@@ -240,6 +240,14 @@ class TestErrorPaths(unittest.TestCase):
             run_cli(["list"])
         self.assertEqual(caught.exception.code, 2)
 
+    def test_out_of_range_numbers_are_argparse_errors(self):
+        for argv in (["list", "C6H14", "--max-render", "-2"],
+                     ["serve", "--port", "99999"]):
+            with self.subTest(argv=argv):
+                with self.assertRaises(SystemExit) as caught:
+                    run_cli(argv)
+                self.assertEqual(caught.exception.code, 2)
+
     def test_unknown_kind_is_argparse_error(self):
         with self.assertRaises(SystemExit):
             run_cli(["list", "C5H12", "--kind", "not-a-kind"])

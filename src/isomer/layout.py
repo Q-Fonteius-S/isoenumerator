@@ -786,8 +786,9 @@ def _dumbbell_positions(adjacency, alive, deg3):
         x += step_x
         positions[b] = (x, (d / 2.0) * ((len(bridge) + 1) % 2))
     else:
-        # L = 0：a、b 直达，桥就是一根直键（枚举里不会出现，防御分支）
-        positions[b] = (radii[0] + d, 0.0)
+        # L = 0：a、b 直接成键（如联环丙烷），桥就是一根水平键
+        x += d
+        positions[b] = (x, 0.0)
     centre = (x + radii[1], positions[b][1])
     for i, vertex in enumerate(cycle_b):
         angle = math.pi + 2.0 * math.pi * (i + 1) / (len(cycle_b) + 1)

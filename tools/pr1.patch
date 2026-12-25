@@ -1,0 +1,1463 @@
+From 354b1ac92666556ed9dc74f7472acd9b74338a73 Mon Sep 17 00:00:00 2001
+From: yb <yanhf@pku.edu.cn>
+Date: Thu, 24 Dec 2026 10:31:25 -0500
+Subject: [PATCH 1/4] =?UTF-8?q?fix:=20=E8=A1=A5=E5=85=A8=E5=8F=8C=E7=8E=AF?=
+ =?UTF-8?q?=E7=83=B7=E7=83=83=E6=9E=9A=E4=B8=BE=EF=BC=8CC6H10=20=E7=AD=89?=
+ =?UTF-8?q?=E5=88=86=E5=AD=90=E5=BC=8F=E4=B8=8D=E5=86=8D=E6=BC=8F=E7=BB=93?=
+ =?UTF-8?q?=E6=9E=84?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- 哑铃型：生成两环直接成键的情形（联环丙烷），并修正其布局
+- 8 字形：公共顶点固定，环上取代位置只能翻转、不能旋转
+- θ 图：桥头悬挂树随路径读出方向一起交换
+
+C6H10 76→77、C7H12 217→222、C8H14 626→654。
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/isomer/bicyclic.py  |  32 +++++------
+ src/isomer/canonical.py |  78 +++++++++++++++++----------
+ src/isomer/layout.py    |   5 +-
+ tests/helpers.py        |  44 +++++++++++++++-
+ tests/test_bicyclic.py  | 114 ++++++++++++++++++++++++++++++++++++++++
+ 5 files changed, 228 insertions(+), 45 deletions(-)
+ create mode 100644 tests/test_bicyclic.py
+
+diff --git a/src/isomer/bicyclic.py b/src/isomer/bicyclic.py
+index 3c01bbb..23f1589 100644
+--- a/src/isomer/bicyclic.py
++++ b/src/isomer/bicyclic.py
+@@ -10,13 +10,13 @@
+    允许任意置换路径），会在生成侧产生重复，由规范形去重统一吸收——
+    所以这里的 ``collisions`` 不恒为 0，与环烷烃枚举不同。
+ 
+-2. **8 字形**：一个 4 度顶点 w 连着两个环，环长 ``k1 ≤ k2``。每个环用
+-   无标记项链最小表示筛选；``k1 == k2`` 时两环可互换，只保留珠子序列
++2. **8 字形**：一个 4 度顶点 w 连着两个环，环长 ``k1 ≤ k2``。w 把环钉死，
++   环上其余顶点是一段路径，只能翻转、不能旋转，用路径最小表示筛选；``k1 == k2`` 时两环可互换，只保留珠子序列
+    不降的一种次序。
+ 
+-3. **哑铃型**：两个 3 度顶点 a、b 各在一个环上，由长度 ``L ≥ 1`` 的桥
+-   连接。``L = 0`` 时两环共享一条边，a、b 之间出现三条路径（直达边 +
+-   两条环弧），其实是 θ 图，归 θ 处理。每个环的珠子带一个"附着点"
++3. **哑铃型**：两个 3 度顶点 a、b 各在一个环上，由桥连接，``L ≥ 0`` 是桥
++   上中间碳的个数。``L = 0`` 表示 a、b 直接成键（如联环丙烷），两环没有
++   公共顶点，仍是哑铃而不是 θ 图。每个环的珠子带一个"附着点"
+    标记珠：标记钉死旋转自由度，合法对称只剩"穿过标记珠的翻转"，
+    用与规范形一致的 ``{恒等, 翻转}`` 最小表示筛选；两环 + 桥的整体
+    方向再按规范形的"两端最小拼接"筛选一次，保证每个同构类只生成
+@@ -31,7 +31,7 @@
+ 
+ from itertools import product
+ 
+-from .canonical import bicyclic_canonical, necklace_min
++from .canonical import bicyclic_canonical, path_min
+ from .graph import MAX_VALENCE, Skeleton
+ from .rings import attached_pool, compositions
+ from .trees import tree_key
+@@ -131,7 +131,7 @@ def _figure8(carbons, keep):
+                         continue
+                     for picked1 in product(*pools1):
+                         beads1 = tuple(tree_key(tree) for tree in picked1)
+-                        if necklace_min(beads1) != beads1:
++                        if path_min(beads1) != beads1:
+                             continue
+                         for comp2 in compositions(e2, n2):
+                             pools2 = [attached_pool(x, MAX_VALENCE - 2)
+@@ -141,7 +141,7 @@ def _figure8(carbons, keep):
+                             for picked2 in product(*pools2):
+                                 beads2 = tuple(tree_key(tree)
+                                                for tree in picked2)
+-                                if necklace_min(beads2) != beads2:
++                                if path_min(beads2) != beads2:
+                                     continue
+                                 if k1 == k2 and beads1 > beads2:
+                                     continue
+@@ -151,17 +151,19 @@ def _figure8(carbons, keep):
+ 
+ 
+ def _dumbbell_bonds(k1, k2, L):
+-    """哑铃核心键：a=0、环 1 占 1..k1-1、桥占 k1..k1+L-1、b=k1+L、环 2 接着排。"""
++    """哑铃核心键：a=0、环 1 占 1..k1-1、桥占 k1..k1+L-1、b=k1+L、环 2 接着排。
++
++    ``L = 0`` 时桥上没有中间碳，a 与 b 直接成键。
++    """
+     bonds = []
+     for i in range(k1 - 2):
+         bonds.append((1 + i, 2 + i, 1))
+     bonds.append((0, 1, 1))
+     bonds.append((0, k1 - 1, 1))
+-    bonds.append((0, k1, 1))
+-    for i in range(L - 1):
+-        bonds.append((k1 + i, k1 + i + 1, 1))
+     b = k1 + L
+-    bonds.append((k1 + L - 1, b, 1))
++    bonds.append((0, k1, 1))  # L = 0 时 k1 就是 b
++    for i in range(L):
++        bonds.append((k1 + i, k1 + i + 1, 1))
+     first2 = b + 1
+     for i in range(k2 - 2):
+         bonds.append((first2 + i, first2 + i + 1, 1))
+@@ -171,10 +173,10 @@ def _dumbbell_bonds(k1, k2, L):
+ 
+ 
+ def _dumbbell(carbons, keep):
+-    """哑铃核心：两环各带一个 3 度附着点，由长度 L ≥ 1 的桥连接。"""
++    """哑铃核心：两环各带一个 3 度附着点，由含 L ≥ 0 个中间碳的桥连接。"""
+     for k1 in range(3, carbons + 1):
+         for k2 in range(3, carbons + 1):
+-            for L in range(1, carbons + 1):
++            for L in range(carbons + 1):
+                 core = k1 + k2 + L
+                 if core > carbons:
+                     break
+diff --git a/src/isomer/canonical.py b/src/isomer/canonical.py
+index 3258692..a1ac659 100644
+--- a/src/isomer/canonical.py
++++ b/src/isomer/canonical.py
+@@ -30,10 +30,13 @@
+ * **θ 图**：两个 3 度顶点 u、v 被三条内部不相交的路径连接。同构群 =
+   S3（置换三条路径）× Z2（u↔v 整体反转三条路径的读出方向）。路径反转
+   **不是**独立的：单独反转一条路径相当于把悬挂树错位，不是合法同构，
+-  所以规范形取 6×2 个拼接串的最小值。
+-* **8 字形**：一个 4 度顶点连着两个环。同构群 = Z2（交换两环）×各环的
+-  二面体群，规范形 = 两个环项链最小表示排序。
+-* **哑铃型**：两个 3 度顶点 a、b 各在一个环上，中间由桥路径连接。
++  所以规范形取 6×2 个拼接串的最小值。u、v 自己的悬挂树必须跟着读出方向
++  一起交换，不能单独排序，否则"取代基靠近哪个桥头"的信息会丢失。
++* **8 字形**：一个 4 度顶点连着两个环。公共顶点把每个环钉死，环上其余
++  顶点排成一段**路径**而不是项链，合法对称只有翻转、没有旋转。同构群 =
++  Z2（交换两环）× 各环的翻转 Z2，规范形 = 两段路径最小表示排序。
++* **哑铃型**：两个 3 度顶点 a、b 各在一个环上，中间由桥路径连接（桥可以
++  没有中间碳，即 a、b 直接成键，如联环丙烷）。
+   同构群 = 各环"保附着点的二面体子群"（旋转 + 穿附着点翻转）×
+   Z2（两环互换 + 桥反转同时发生），规范形取 2×2 种拼接的最小值。
+ 
+@@ -60,14 +63,18 @@
+ BOND_MARK = {1: "-", 2: "=", 3: "#"}
+ 
+ 
+-def _key_builder(adjacency, excluded=frozenset()):
++def _key_builder(adjacency, excluded=frozenset(), labels=None):
+     """构造一个带记忆化的 ``descend(node, parent)`` 函数。
+ 
+     ``descend(node, parent)`` 返回"删去边 (node, parent) 后，node 所在连通块
+     以 node 为根"的规范串。``excluded`` 中的边视为不存在（算悬挂树时用来
+     屏蔽环边）。记忆化的键是定向边，因此每个值只算一次。
++
++    ``labels`` 是可选的 ``{顶点: 标记字符}``，写在该顶点左括号之后，用来
++    区分构造相同但构型不同的顶点（见 :mod:`isomer.stereo`）。
+     """
+     memo = {}
++    labels = labels or {}
+ 
+     def descend(node, parent):
+         cached = memo.get((node, parent))
+@@ -81,7 +88,7 @@ def descend(node, parent):
+                 continue
+             parts.append(BOND_MARK[order] + descend(neighbour, node))
+         parts.sort()
+-        value = "(" + "".join(parts) + ")"
++        value = "(" + labels.get(node, "") + "".join(parts) + ")"
+         memo[(node, parent)] = value
+         return value
+ 
+@@ -93,15 +100,24 @@ def rooted_key(adjacency, root, excluded=frozenset()):
+     return _key_builder(adjacency, excluded)(root, -1)
+ 
+ 
+-def acyclic_canonical_from_adjacency(adjacency):
++def acyclic_canonical_from_adjacency(adjacency, labels=None):
+     """无环骨架（树）的规范形：对所有可能的根取最小规范串。"""
+-    descend = _key_builder(adjacency)
++    descend = _key_builder(adjacency, labels=labels)
+     return min(descend(root, -1) for root in range(len(adjacency)))
+ 
+ 
+-def acyclic_canonical(skeleton):
++def acyclic_canonical(skeleton, labels=None):
+     """:func:`acyclic_canonical_from_adjacency` 接受骨架对象的便捷封装。"""
+-    return acyclic_canonical_from_adjacency(skeleton.adjacency())
++    return acyclic_canonical_from_adjacency(skeleton.adjacency(), labels)
++
++
++def path_min(beads):
++    """路径上珠子序列的最小表示：只允许整体翻转，不允许旋转。
++
++    8 字形核心里，每个环去掉公共顶点后剩下的就是这样一段路径。
++    """
++    flipped = beads[::-1]
++    return flipped if flipped < beads else beads
+ 
+ 
+ def necklace_min(beads):
+@@ -152,7 +168,7 @@ def ring_necklace_min(trees, marks):
+     return best
+ 
+ 
+-def unicyclic_canonical(skeleton):
++def unicyclic_canonical(skeleton, labels=None):
+     """单环骨架的规范形：环长 + "悬挂树/环边键级"项链的最小表示。
+ 
+     环边键级必须进规范形：否则"双键在环上不同位置"的环烯烃（如
+@@ -171,7 +187,7 @@ def unicyclic_canonical(skeleton):
+         ring_order[(min(u, v), max(u, v))] = next(
+             order for w, order in adjacency[u] if w == v
+         )
+-    descend = _key_builder(adjacency, frozenset(ring_edges))
++    descend = _key_builder(adjacency, frozenset(ring_edges), labels)
+     trees = [descend(vertex, -1) for vertex in cycle]
+     marks = [
+         BOND_MARK[ring_order[(min(cycle[i], cycle[(i + 1) % size]),
+@@ -268,7 +284,7 @@ def _theta_path_keys(adjacency, alive, u, v, descend):
+     return keys
+ 
+ 
+-def bicyclic_canonical(skeleton):
++def bicyclic_canonical(skeleton, labels=None):
+     """双环骨架（圈秩 2）的规范形。
+ 
+     剥叶后核心只有三种形态（度数和 = 2n+2 且最小度 ≥ 2 决定）：
+@@ -276,9 +292,11 @@ def bicyclic_canonical(skeleton):
+     * **θ 图**：两个 3 度顶点 u、v 被三条内部不相交的路径连接。同构群 =
+       S3（任意置换三条路径）× Z2（u↔v 整体反转三条路径的读出方向）。
+       注意路径反转**不是**独立的：单独反转一条路径相当于把悬挂树错位，
+-      不是合法同构，所以规范形取 6×2 个拼接串的最小值。
++      不是合法同构，所以规范形取 6×2 个拼接串的最小值；桥头 u、v 的
++      悬挂树随读出方向一起交换。
+     * **8 字形**：一个 4 度顶点连着两个环。同构群 = Z2（交换两环）×
+-      各环的二面体群，规范形 = 两个环项链最小表示排序。
++      各环的翻转 Z2（公共顶点固定，不能旋转），规范形 = 两段路径最小
++      表示排序。
+     * **哑铃型**：两个 3 度顶点 a、b 各在一个环上，中间由桥路径连接。
+       同构群 = 各环"保附着点的二面体子群"（旋转 + 穿附着点翻转）×
+       Z2（两环互换 + 桥反转同时发生），规范形取 2×2 种拼接的最小值。
+@@ -295,7 +313,7 @@ def bicyclic_canonical(skeleton):
+                 core_edges.add((u, v))
+     if len(core_edges) != len(core) + 1:
+         raise GraphError("核心不是双环结构")
+-    descend = _key_builder(adjacency, frozenset(core_edges))
++    descend = _key_builder(adjacency, frozenset(core_edges), labels)
+ 
+     deg3 = [u for u in core if _core_degree(adjacency, alive, u) == 3]
+     deg4 = [u for u in core if _core_degree(adjacency, alive, u) == 4]
+@@ -318,16 +336,18 @@ def bicyclic_canonical(skeleton):
+             seen.update(path)
+             beads = [descend(x, -1) for x in path]
+             cycles.append("{}:{}".format(len(path),
+-                                         ",".join(necklace_min(beads))))
++                                         ",".join(path_min(beads))))
+         if len(cycles) != 2:
+             raise GraphError("8 字形核心应有恰好两个环")
+-        return "B:8|" + ",".join(sorted(cycles))
++        # 公共顶点四个价全在环上，没有悬挂树，但可能带标记，所以也写进去
++        return "B:8|" + descend(w, -1) + "|" + ",".join(sorted(cycles))
+ 
+     if len(deg3) == 2:
+         u, v = deg3
+         keys = _theta_path_keys(adjacency, alive, u, v, descend)
+         if keys is not None and len(keys) == 3:
+             best = None
++            ends = (descend(u, -1), descend(v, -1))
+             for perm in permutations(range(3)):
+                 for flip in (False, True):
+                     parts = []
+@@ -336,11 +356,12 @@ def bicyclic_canonical(skeleton):
+                         if flip:
+                             seq = seq[::-1]
+                         parts.append("{}:{}".format(length, ",".join(seq)))
+-                    candidate = ",".join(parts)
++                    # 桥头跟着读出方向走：正读是 u→v，反读是 v→u
++                    near, far = ends[::-1] if flip else ends
++                    candidate = near + "|" + ",".join(parts) + "|" + far
+                     if best is None or candidate < best:
+                         best = candidate
+-            endpoints = ",".join(sorted((descend(u, -1), descend(v, -1))))
+-            return "B:θ|" + best + "|" + endpoints
++            return "B:θ|" + best
+         # 不是 θ 图：哑铃型
+         a, b = deg3
+         return _dumbbell_canonical(adjacency, alive, a, b, descend)
+@@ -360,7 +381,7 @@ def _dumbbell_canonical(adjacency, alive, a, b, descend):
+         path = _walk_path(adjacency, alive, start, a, b)
+         if path is not None:
+             # 从 a 出发能走到 b 的邻居只可能是桥（环上的邻居走到 a 就会
+-            # 遇到岔路返回 None；L=0 时 a 与 b 直达，返回空序列）。
++            # 遇到岔路返回 None；a、b 直接成键时返回空序列，即桥长 0）。
+             bridge = path
+             continue
+         cycle_path = _walk_path(adjacency, alive, start, a, a)
+@@ -394,14 +415,17 @@ def cycle_string(attachment, rest):
+     )
+ 
+ 
+-def canonical(skeleton):
+-    """任意受支持骨架的规范形。同构的骨架返回相同字符串，反之亦然。"""
++def canonical(skeleton, labels=None):
++    """任意受支持骨架的规范形。同构的骨架返回相同字符串，反之亦然。
++
++    给出 ``labels``（``{顶点: 标记字符}``）时，判定的是"保持标记的同构"。
++    """
+     if skeleton.is_tree():
+-        return "T:" + acyclic_canonical(skeleton)
++        return "T:" + acyclic_canonical(skeleton, labels)
+     if skeleton.is_unicyclic():
+-        return "U:" + unicyclic_canonical(skeleton)
++        return "U:" + unicyclic_canonical(skeleton, labels)
+     if skeleton.bond_count == skeleton.n + 1 and skeleton.is_connected():
+-        return bicyclic_canonical(skeleton)
++        return bicyclic_canonical(skeleton, labels)
+     raise GraphError(
+         "骨架有 {} 个顶点和 {} 条键，圈秩超出支持范围（0、1 或 2）".format(
+             skeleton.n, skeleton.bond_count
+diff --git a/src/isomer/layout.py b/src/isomer/layout.py
+index 5594cb0..09c06b4 100644
+--- a/src/isomer/layout.py
++++ b/src/isomer/layout.py
+@@ -786,8 +786,9 @@ def _dumbbell_positions(adjacency, alive, deg3):
+         x += step_x
+         positions[b] = (x, (d / 2.0) * ((len(bridge) + 1) % 2))
+     else:
+-        # L = 0：a、b 直达，桥就是一根直键（枚举里不会出现，防御分支）
+-        positions[b] = (radii[0] + d, 0.0)
++        # L = 0：a、b 直接成键（如联环丙烷），桥就是一根水平键
++        x += d
++        positions[b] = (x, 0.0)
+     centre = (x + radii[1], positions[b][1])
+     for i, vertex in enumerate(cycle_b):
+         angle = math.pi + 2.0 * math.pi * (i + 1) / (len(cycle_b) + 1)
+diff --git a/tests/helpers.py b/tests/helpers.py
+index 4b6df1b..92bf7d4 100644
+--- a/tests/helpers.py
++++ b/tests/helpers.py
+@@ -14,7 +14,7 @@
+ 
+ import _bootstrap  # noqa: F401  —— 必须在导入 isomer 之前执行
+ 
+-from itertools import combinations, permutations
++from itertools import combinations, permutations, product
+ 
+ from isomer.graph import GraphError, Skeleton
+ 
+@@ -89,6 +89,48 @@ def permutation_invariant(skeleton):
+     return best
+ 
+ 
++def colour_invariant(skeleton):
++    """与 :func:`permutation_invariant` 同义，但只排列"看起来一样"的顶点。
++
++    先做颜色细化（反复用"自己的颜色 + 邻居的键级与颜色"重新分类），同构
++    映射必然保持颜色，所以只需在每个颜色类内部取全排列。结果仍是精确的
++    同构不变量，n = 8 也很快，且同样不依赖 ``isomer.canonical``。
++    """
++    adjacency = skeleton.adjacency()
++    colours = [0] * skeleton.n
++    while True:
++        described = [
++            (colours[i], tuple(sorted((o, colours[v]) for v, o in adjacency[i])))
++            for i in range(skeleton.n)
++        ]
++        rank = {value: k for k, value in enumerate(sorted(set(described)))}
++        refined = [rank[value] for value in described]
++        if len(rank) == len(set(colours)):
++            break
++        colours = refined
++    classes = [[i for i in range(skeleton.n) if refined[i] == c]
++               for c in sorted(set(refined))]
++    best = None
++    for choice in product(*(permutations(group) for group in classes)):
++        position = {vertex: k for k, vertex in enumerate(
++            vertex for group in choice for vertex in group)}
++        relabelled = tuple(sorted(
++            (min(position[u], position[v]), max(position[u], position[v]), order)
++            for u, v, order in skeleton.bonds))
++        if best is None or relabelled < best:
++            best = relabelled
++    return best
++
++
++def add_ring_bond(skeleton):
++    """在骨架里任选两个不相邻、都还有氢的碳加一根单键，产出全部结果。"""
++    valences = skeleton.valences()
++    bonded = {(u, v) for u, v, _ in skeleton.bonds}
++    for u, v in complete_graph_edges(skeleton.n):
++        if (u, v) not in bonded and valences[u] < 4 and valences[v] < 4:
++            yield Skeleton(skeleton.n, list(skeleton.bonds) + [(u, v, 1)])
++
++
+ def brute_force_unique(carbons, kind, invariant=None):
+     """穷举后按给定不变量去重，返回骨架列表。"""
+     from isomer.canonical import canonical
+diff --git a/tests/test_bicyclic.py b/tests/test_bicyclic.py
+new file mode 100644
+index 0000000..a4bacb6
+--- /dev/null
++++ b/tests/test_bicyclic.py
+@@ -0,0 +1,114 @@
++"""不饱和度 2 的完整性：双环枚举与规范形的独立复核。
++
++``count`` 命令自带的"规范形去重后唯一值 = 合计"查不出漏枚举：两个不同的
++分子一旦被规范形误并，在计数之前就已经少了一个。所以这里用两条不经过
++:mod:`isomer.canonical` 的路线来核对。
++"""
++
++import _bootstrap  # noqa: F401  —— 必须先于 isomer 导入
++
++import unittest
++
++from helpers import add_ring_bond, colour_invariant
++
++from isomer.bicyclic import bicyclics
++from isomer.canonical import canonical
++from isomer.enumerate import (
++    ALKYNE,
++    BICYCLIC,
++    CYCLOALKENE,
++    DIENE,
++    enumerate_isomers,
++)
++from isomer.graph import Skeleton
++from isomer.layout import BOND_LENGTH, layout
++from isomer.rings import cycloalkanes
++from isomer.smiles import parse_smiles, round_trip_is_consistent
++
++#: CnH(2n-2) 的分类计数。由独立程序核对：从烷烃骨架出发任意加两次键
++#: （升键级或成环），用 RDKit 的规范 SMILES 去重。合计 9、26、77、222、654。
++CNH2N_2_COUNTS = {
++    4: {ALKYNE: 2, DIENE: 2, CYCLOALKENE: 4, BICYCLIC: 1},
++    5: {ALKYNE: 3, DIENE: 6, CYCLOALKENE: 12, BICYCLIC: 5},
++    6: {ALKYNE: 7, DIENE: 16, CYCLOALKENE: 37, BICYCLIC: 17},
++    7: {ALKYNE: 14, DIENE: 44, CYCLOALKENE: 108, BICYCLIC: 56},
++    8: {ALKYNE: 32, DIENE: 120, CYCLOALKENE: 320, BICYCLIC: 182},
++}
++
++
++class TestCounts(unittest.TestCase):
++    def test_counts_by_kind(self):
++        for n, expected in sorted(CNH2N_2_COUNTS.items()):
++            isomer_set = enumerate_isomers("C{}H{}".format(n, 2 * n - 2))
++            for kind, count in expected.items():
++                with self.subTest(carbons=n, kind=kind):
++                    self.assertEqual(len(isomer_set.by_kind(kind)), count)
++
++
++class TestCompleteness(unittest.TestCase):
++    """任何双环骨架去掉一条环上的键就是单环骨架，反过来逐对加键即可穷举。"""
++
++    def test_matches_adding_a_bond_to_every_cycloalkane(self):
++        for n in range(4, 9):
++            with self.subTest(carbons=n):
++                expected = {
++                    colour_invariant(candidate)
++                    for ring in cycloalkanes(n)
++                    for candidate in add_ring_bond(ring)
++                }
++                found = [colour_invariant(s) for s in bicyclics(n)]
++                self.assertEqual(len(found), len(set(found)), "输出里有重复")
++                self.assertEqual(set(found), expected)
++
++
++class TestCanonicalSeparatesIsomers(unittest.TestCase):
++    """三种核心各一对曾被误并（或漏掉）的结构。"""
++
++    def assert_distinct(self, first, second):
++        self.assertNotEqual(
++            canonical(parse_smiles(first)), canonical(parse_smiles(second)))
++
++    def test_theta_keeps_bridgeheads_tied_to_path_direction(self):
++        # 双环[2.1.0]戊烷的两个甲基：在同一侧与在异侧
++        self.assert_distinct("CC1CC2(C)CC12", "CC1CC2CC12C")
++
++    def test_figure8_ring_does_not_rotate(self):
++        # 螺[2.3]己烷的 4-甲基与 5-甲基
++        self.assert_distinct("CC1CCC12CC2", "CC1CC2(C1)CC2")
++
++    def test_same_skeleton_any_numbering(self):
++        for first, second in (
++            ("CC1CCC12CC2", "C1CC12CCC2C"),
++            ("CC1CC2(C)CC12", "C1C2C(C)CC12C"),
++            ("C1CC1C1CC1", "C1(CC1)C1CC1"),
++        ):
++            with self.subTest(first=first):
++                self.assertEqual(canonical(parse_smiles(first)),
++                                 canonical(parse_smiles(second)))
++
++
++class TestDirectlyBondedRings(unittest.TestCase):
++    """两环直接以单键相连（桥上没有中间碳），最小的例子是联环丙烷 C6H10。"""
++
++    def bicyclopropyl(self):
++        return Skeleton(6, [(0, 1, 1), (1, 2, 1), (2, 0, 1), (0, 3, 1),
++                            (3, 4, 1), (4, 5, 1), (5, 3, 1)])
++
++    def test_bicyclopropyl_is_enumerated(self):
++        target = canonical(self.bicyclopropyl())
++        self.assertIn(target, {canonical(s) for s in bicyclics(6)})
++        self.assertTrue(round_trip_is_consistent(self.bicyclopropyl()))
++
++    def test_layout_keeps_bond_length_and_separates_rings(self):
++        skeleton = self.bicyclopropyl()
++        positions = layout(skeleton)
++        for u, v, _ in skeleton.bonds:
++            dx = positions[u][0] - positions[v][0]
++            dy = positions[u][1] - positions[v][1]
++            self.assertAlmostEqual((dx * dx + dy * dy) ** 0.5, BOND_LENGTH, places=6)
++        self.assertLess(max(positions[i][0] for i in (0, 1, 2)),
++                        min(positions[i][0] for i in (3, 4, 5)))
++
++
++if __name__ == "__main__":
++    unittest.main()
+
+From 71b9b5006584c2af45f4e0f65b85f7c3c154d446 Mon Sep 17 00:00:00 2001
+From: yb <yanhf@pku.edu.cn>
+Date: Thu, 24 Dec 2026 10:31:25 -0500
+Subject: [PATCH 2/4] =?UTF-8?q?fix:=20=E4=BF=AE=E6=AD=A3=E5=9B=BE=E4=B8=8A?=
+ =?UTF-8?q?=E9=A2=A0=E5=80=92=E7=9A=84=20R/S=20=E6=A0=87=E6=B3=A8=E3=80=81?=
+ =?UTF-8?q?CIP=20=E4=BC=98=E5=85=88=E7=BA=A7=E4=B8=8E=E7=AB=8B=E4=BD=93?=
+ =?UTF-8?q?=E5=8E=BB=E9=87=8D?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+- SVG 的 y 轴向下，顺时针对应有向面积为正
+- CIP 比较改为按分支逐层比原子序数，多重键折算成复制碳
+- 去重改为对带构型标记的骨架求规范形
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ _smoke_stereo.py     |   8 +-
+ src/isomer/stereo.py | 183 +++++++++++++++++++++++--------------------
+ tests/test_stereo.py | 127 ++++++++++++++++++++++++++++++
+ 3 files changed, 228 insertions(+), 90 deletions(-)
+ create mode 100644 tests/test_stereo.py
+
+diff --git a/_smoke_stereo.py b/_smoke_stereo.py
+index 6d8dcd4..4bf0dbb 100644
+--- a/_smoke_stereo.py
++++ b/_smoke_stereo.py
+@@ -91,13 +91,13 @@ def check(name, got, want):
+ check("4-甲基-2-己烯 异构体数", stereoisomer_count(s), 4)
+ check("4-甲基-2-己烯 镜像保留双键符号", mirror_bits(s, (1, 1)), (-1, 1))
+ 
+-# ---------- R/S 标注约定（数学坐标 y 向上，与布局一致） ----------
++# ---------- R/S 标注约定（SVG 坐标，y 轴向下） ----------
+ 
+ # 3-甲基己烷中心 2：配体序 l1=3（长链）、l2=1、l3=6（甲基）、H 在后。
+-# 画面上 l1 在上、l2 在右、l3 在左下 → 顺时针 → R。
++# 画面上 l1 在上、l2 在右、l3 在左下 → 顺时针 → R。y 向下，所以"上"是负值。
+ s = Skeleton(7, [(0, 1, 1), (1, 2, 1), (2, 3, 1), (3, 4, 1), (4, 5, 1), (2, 6, 1)]).validate()
+-pos = {0: (2, 1), 1: (1, 0), 2: (0, 0), 3: (0, 1), 4: (0, 2), 5: (0, 3),
+-       6: (-0.5, -0.5)}
++pos = {0: (2, -1), 1: (1, 0), 2: (0, 0), 3: (0, -1), 4: (0, -2), 5: (0, -3),
++       6: (-0.5, 0.5)}
+ check("R/S 顺时针→R", rs_labels(s, pos)[2], "R")
+ pos[1], pos[6] = pos[6], pos[1]
+ check("R/S 逆时针→S", rs_labels(s, pos)[2], "S")
+diff --git a/src/isomer/stereo.py b/src/isomer/stereo.py
+index 3d209a3..674d8c4 100644
+--- a/src/isomer/stereo.py
++++ b/src/isomer/stereo.py
+@@ -1,13 +1,16 @@
+ """R/S 与 Z/E 立体化学：手性中心与顺反双键的识别、计数和 2D 标注。
+ 
+-**CIP 优先级（球层展开法）**
++**CIP 优先级（层级有向图）**
+ 
+-配体之间比大小是 R/S、Z/E 的地基。全部原子都是碳，唯一需要区分的是
+-"沿哪条键级到达"，于是配体签名 = ``(到达键级, 第 1 球层, 第 2 球层, ...)``，
+-每个球层是从上一球层新到达的顶点所用键级的**降序多重集**。双键/三键按
+-幻原子规则处理：键级越高，等效于该邻居出现次数越多，优先级越高。逐球层
+-比较与 CIP 的逐球规则一致；所有球层都相同 ⟺ 两配体对 CIP 不可区分。
+-隐式氢是优先级最低的配体，签名为 ``(0,)``。
++配体之间比大小是 R/S、Z/E 的地基。从手性中心（或双键一端）出发，把配体
++展开成一棵树：每个碳补足三个后继——真实邻居、双键/三键与环闭合处的
++**复制碳**（其后继是三个幻原子）、隐式氢。同一父亲的后继按各自的完整
++签名降序排列，再逐球层比较原子序数。两点不能省：
++
++* 双键要写成"多一个复制碳"，不能直接比键级：叔丁基 ``{C,C,C}`` 高于
++  乙烯基 ``{C,C,H}``，直接比键级会得出相反的结论；
++* 每个球层按分支分组排列，不能混成一个多重集：3-戊基与 1,2-二甲基丙基
++  各层的键数完全相同，混在一起就分不开。
+ 
+ **手性中心**：四价、全单键、四个配体两两 CIP 可区分的碳。环上碳的
+ 两个"环路径"天然作为两个配体参与比较（如 1,2-二甲基环丙烷的两个取代
+@@ -21,20 +24,29 @@
+   存在，恒算。
+ 
+ **计数**：每个立体单元取 ± 两种符号，2^k 种组合用**带立体标注的规范形**
+-去重：单元按"描述 + 符号"排序后拼在构造规范形后面。可互换单元的描述
+-相同，交换它们的符号不改变字符串——这正是去重想要的。手性中心符号取反
+-对应镜像（meso 构型即"符号全反后规范形不变"）；双键符号在镜像下不变。
++去重：把符号写到对应顶点上（手性中心写 R/S，双键两端写 Z/E），再求整个
++骨架的规范形。这样两个构型相同 ⟺ 存在保持全部标记的骨架自同构——联动
++的单元会一起交换，而不是各换各的。手性中心符号取反对应镜像（meso 构型
++即"符号全反后规范形不变"）；双键符号在镜像下不变。
+ 
+ **2D 标注约定**（与 :mod:`isomer.layout` 的画布配合）：
+ 
+ * R/S：优先级最低的配体（通常是隐式氢）视为朝向纸面后方；前三个配体
+   按 CIP 序在画布上顺时针为 R、逆时针为 S。这是骨架式画法（隐氢在纸面
+-  后）的标准约定。
++  后）的标准约定。坐标原样写进 SVG，而 SVG 的 y 轴**向下**，所以有向
++  面积为**正**才是看到的顺时针。
+ * Z/E：两端优先级较高的取代基位于双键轴同侧为 Z。环内双键在凸多边形
+   画法里恒为顺式，不再重复标注，其顺反体现在计数里。
+ 
+-**已知局限**：累积二烯的轴手性、反式环辛烯的平面手性不在本模块范围
+-（用户只要求 R/S 与 Z/E），文档中已说明。
++**已知局限**：
++
++* 累积二烯的轴手性、反式环辛烯的平面手性不在本模块范围（用户只要求
++  R/S 与 Z/E），文档中已说明；
++* 只识别四个配体**构造上**两两不同的中心。要靠别的中心的构型才能区分
++  的"假不对称"中心不计，所以 1,3-二甲基环丁烷、1,4-二甲基环己烷的
++  顺反异构体，以及 3,4,5-三甲基庚烷的两个 meso 体会少算；
++* 双环骨架的 2^k 种组合没有剔除小环上张力过大、实际不存在的桥头构型，
++  例如 2-甲基降冰片烷给出 8 种，实际只有 4 种。
+ """
+ 
+ from __future__ import annotations
+@@ -46,39 +58,43 @@
+ from .graph import MAX_VALENCE
+ from .layout import BOND_LENGTH, _segments_cross, layout
+ 
+-#: 隐式氢的 CIP 签名：低于任何碳配体（碳配体第一元素是到达键级 ≥ 1）
+-H_KEY = (0,)
++#: 签名里的原子序数：碳（含复制碳）、氢、幻原子
++_CARBON, _HYDROGEN, _PHANTOM = 6, 1, 0
++
++#: 隐式氢的 CIP 签名：低于任何碳配体
++H_KEY = ((_HYDROGEN,),)
+ 
++#: 复制碳的 CIP 签名：碳原子，后继是三个幻原子
++_DUPLICATE_KEY = ((_CARBON,), (_PHANTOM,) * 3)
+ 
+-def _fragment_signature(adjacency, start, parent):
+-    """以 ``start`` 为根、父为 ``parent`` 的片段的 CIP 签名：逐球层键级多重集。
+ 
+-    球层内只需比较"到达键级"（所有原子都是碳；键级 2/3 相当于幻原子
+-    复制）。同一球层的顶点先全部登记，再展开下一层——环上"同一层内部
+-    互连"的边不会被误算到更深层。
++def _ligand_key(adjacency, start, parent):
++    """从 ``parent`` 经单键到达的配体 ``start`` 的 CIP 签名。
++
++    返回逐球层的原子序数 ``((6,), (第 1 层), (第 2 层), ...)``，元组的
++    字典序就是 CIP 的优先顺序。环在回到路径上已有的原子时以复制碳收尾，
++    所以展开总会终止。
+     """
+-    layers = []
+-    seen = {parent}
+-    frontier = {start}
+-    while frontier:
+-        for node in frontier:
+-            seen.add(node)
+-        orders = []
+-        nxt = set()
+-        for node in frontier:
+-            for neighbour, order in adjacency[node]:
+-                if neighbour in seen:
+-                    continue
+-                orders.append(order)
+-                nxt.add(neighbour)
+-        layers.append(tuple(sorted(orders, reverse=True)))
+-        frontier = nxt
+-    return tuple(layers)
+-
+-
+-def _ligand_key(adjacency, start, parent, order):
+-    """经键级 ``order`` 到达 ``start`` 的配体签名（含到达键级）。"""
+-    return (order,) + _fragment_signature(adjacency, start, parent)
++    def expand(node, previous, path):
++        children = []
++        for neighbour, order in adjacency[node]:
++            if neighbour != previous:
++                children.append(
++                    _DUPLICATE_KEY if neighbour in path
++                    else expand(neighbour, node, path | {neighbour})
++                )
++            children.extend([_DUPLICATE_KEY] * (order - 1))
++        children.extend([H_KEY] * (MAX_VALENCE - 1 - len(children)))
++        children.sort(reverse=True)
++        layers = [(_CARBON,)]
++        for depth in range(max(len(child) for child in children)):
++            layers.append(tuple(
++                atom for child in children if depth < len(child)
++                for atom in child[depth]
++            ))
++        return tuple(layers)
++
++    return expand(start, parent, frozenset((parent, start)))
+ 
+ 
+ def stereocenters(skeleton):
+@@ -98,7 +114,7 @@ def stereocenters(skeleton):
+             if order != 1:
+                 saturated = False
+                 break
+-            ligands.append((_ligand_key(adjacency, neighbour, center, 1),
++            ligands.append((_ligand_key(adjacency, neighbour, center),
+                             neighbour))
+         if not saturated:
+             continue
+@@ -112,8 +128,8 @@ def stereocenters(skeleton):
+ 
+ def _end_substituents(adjacency, end, other):
+     """双键 ``end`` 端除 ``other`` 外的两个取代基（CIP 降序），缺的补隐式氢。"""
+-    subs = [(_ligand_key(adjacency, neighbour, end, order), neighbour)
+-            for neighbour, order in adjacency[end] if neighbour != other]
++    subs = [(_ligand_key(adjacency, neighbour, end), neighbour)
++            for neighbour, _ in adjacency[end] if neighbour != other]
+     for _ in range(2 - len(subs)):
+         subs.append((H_KEY, None))
+     subs.sort(key=lambda pair: pair[0], reverse=True)
+@@ -160,40 +176,34 @@ def stereogenic_double_bonds(skeleton):
+     return result
+ 
+ 
+-def _unit_descriptions(skeleton):
+-    """``[(描述, 类型), ...]``：每个立体单元的规范描述。
++def _stereo_units(skeleton):
++    """``[(顶点元组, 类型), ...]``：全部立体单元，先手性中心后双键。
+ 
+-    描述只由单元的局部结构（配体签名多重集）组成：两个单元描述相同 ⟺
+-    它们在构造的自同构下可互换——带立体标注的规范形靠这一点去重。
+-    ``类型`` 是 ``"center"`` 或 ``"bond"``。
++    ``类型`` 是 ``"center"``（一个顶点）或 ``"bond"``（双键的两端）。
+     """
+-    units = []
+-    for _, ligands in stereocenters(skeleton):
+-        units.append((tuple(sig for sig, _ in ligands), "center"))
+-    adjacency = skeleton.adjacency()
+-    for u, v in stereogenic_double_bonds(skeleton):
+-        subs_u = _end_substituents(adjacency, u, v)
+-        subs_v = _end_substituents(adjacency, v, u)
+-        desc = tuple(sorted((tuple(sig for sig, _ in subs_u),
+-                             tuple(sig for sig, _ in subs_v))))
+-        units.append((desc, "bond"))
++    units = [((center,), "center") for center, _ in stereocenters(skeleton)]
++    units.extend((bond, "bond") for bond in stereogenic_double_bonds(skeleton))
+     return units
+ 
+ 
+-def _annotated_key(skeleton, bits):
+-    """构造规范形 + 各单元"描述:符号"的排序拼接。"""
+-    units = _unit_descriptions(skeleton)
+-    if not units:
+-        return canonical(skeleton)
+-    parts = sorted("{}:{}".format(desc, bit)
+-                   for (desc, _), bit in zip(units, bits))
+-    return canonical(skeleton) + "#" + ",".join(parts)
++def _annotated_key(skeleton, units, bits):
++    """把各单元的符号写到对应顶点上，再求整个骨架的规范形。"""
++    labels = {}
++    for (vertices, kind), bit in zip(units, bits):
++        mark = ("RS" if kind == "center" else "ZE")[0 if bit == 1 else 1]
++        for vertex in vertices:
++            labels[vertex] = mark
++    return canonical(skeleton, labels)
++
++
++def _mirror(units, bits):
++    return tuple(-bit if kind == "center" else bit
++                 for (_, kind), bit in zip(units, bits))
+ 
+ 
+ def mirror_bits(skeleton, bits):
+     """把构型符号向量镜面翻转：手性中心取反，双键顺反不变。"""
+-    return tuple(-bit if kind == "center" else bit
+-                 for (_, kind), bit in zip(_unit_descriptions(skeleton), bits))
++    return _mirror(_stereo_units(skeleton), bits)
+ 
+ 
+ def stereoisomer_count(skeleton):
+@@ -202,24 +212,22 @@ def stereoisomer_count(skeleton):
+     全部 2^k 种符号组合经带立体标注的规范形去重后计数；k = 0 时为 1。
+     同分异构的镜像对（对映体）计为两种，meso 构型只计一种。
+     """
+-    units = _unit_descriptions(skeleton)
+-    seen = set()
+-    for bits in product((1, -1), repeat=len(units)):
+-        seen.add(_annotated_key(skeleton, bits))
+-    return len(seen)
++    return len(stereoisomer_bits(skeleton))
+ 
+ 
+ def is_meso_configuration(skeleton, bits):
+     """该构型是否非手性：镜像的标注规范形与自身相同。"""
+-    return _annotated_key(skeleton, mirror_bits(skeleton, bits)) == \
+-        _annotated_key(skeleton, bits)
++    units = _stereo_units(skeleton)
++    return _annotated_key(skeleton, units, _mirror(units, bits)) == \
++        _annotated_key(skeleton, units, bits)
+ 
+ 
+ def rs_labels(skeleton, positions):
+     """给 2D 画布上的实现标 R/S：``{顶点: "R"/"S"}``。
+ 
+     最低优先配体（通常是隐式氢）视为朝向纸面后方；前三个配体按 CIP 序
+-    在画布上顺时针为 R、逆时针为 S。
++    在画布上顺时针为 R、逆时针为 S。``positions`` 是 SVG 坐标（y 轴向下），
++    所以有向面积为正对应看到的顺时针。
+     """
+     labels = {}
+     for center, ligands in stereocenters(skeleton):
+@@ -228,7 +236,7 @@ def rs_labels(skeleton, positions):
+         p3 = positions[ligands[2][1]]
+         area = ((p2[0] - p1[0]) * (p3[1] - p1[1])
+                 - (p2[1] - p1[1]) * (p3[0] - p1[0]))
+-        labels[center] = "R" if area < 0 else "S"
++        labels[center] = "R" if area > 0 else "S"
+     return labels
+ 
+ 
+@@ -262,12 +270,15 @@ def side(vertex, base):
+ def stereoisomer_bits(skeleton):
+     """全部两两不同的构型符号向量，按带立体标注规范形排序。
+ 
+-    向量与 :func:`_unit_descriptions` 一一对应：手性中心 +1 表示 R、
++    向量与 :func:`_stereo_units` 一一对应：手性中心 +1 表示 R、
+     -1 表示 S；双键 +1 表示 Z、-1 表示 E。构造无立体单元时返回 ``[()]``。
+     """
++    units = _stereo_units(skeleton)
++    if not units:
++        return [()]
+     unique = {}
+-    for bits in product((1, -1), repeat=len(_unit_descriptions(skeleton))):
+-        unique.setdefault(_annotated_key(skeleton, bits), bits)
++    for bits in product((1, -1), repeat=len(units)):
++        unique.setdefault(_annotated_key(skeleton, units, bits), bits)
+     return [unique[key] for key in sorted(unique)]
+ 
+ 
+@@ -346,12 +357,12 @@ def side(vertex, base):
+ 
+ 
+ def _center_reading(positions, ligands, indices):
+-    """按屏幕顺序读三个配体的手性：数学坐标（y 向上）顺时针（负面积）
+-    为 R(+1)。"""
++    """按屏幕顺序读三个配体的手性：看到顺时针为 R(+1)。坐标是 SVG 坐标
++    （y 轴向下），顺时针对应有向面积为正。"""
+     p = [positions[ligands[i][1]] for i in indices]
+     area = ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
+             - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]))
+-    return 1 if area < 0 else -1
++    return 1 if area > 0 else -1
+ 
+ 
+ def _center_options(positions, center, ligands, desired):
+@@ -562,7 +573,7 @@ def stereoisomer_draws(skeleton):
+     ``label`` 按单元顺序拼接（如 ``(R,S)``、``(Z)``、``(R,E)``——未给
+     原子编号，只按单元出现顺序区分），``meso`` 表示该构型与镜像相同。
+     """
+-    units = _unit_descriptions(skeleton)
++    units = _stereo_units(skeleton)
+     result = []
+     for bits in stereoisomer_bits(skeleton):
+         label = ""
+diff --git a/tests/test_stereo.py b/tests/test_stereo.py
+new file mode 100644
+index 0000000..b06c857
+--- /dev/null
++++ b/tests/test_stereo.py
+@@ -0,0 +1,127 @@
++"""立体化学：CIP 优先级、图上的 R/S 是否与楔形/散列一致、异构体计数。
++
++R/S 的检查**不调用** ``isomer.stereo`` 的判定函数：优先级由测试手写，几何
++直接取自画法坐标，按"最低优先配体背向观察者、其余三者顺时针为 R"的定义
++另算一遍。坐标是 SVG 坐标，y 轴向下。
++"""
++
++import _bootstrap  # noqa: F401  —— 必须先于 isomer 导入
++
++import unittest
++
++from isomer.graph import Skeleton
++from isomer.layout import layout
++from isomer.smiles import parse_smiles
++from isomer.stereo import (
++    _ligand_key,
++    rs_labels,
++    stereocenters,
++    stereoisomer_count,
++    stereoisomer_draws,
++)
++
++
++def handedness(center, ligands, positions, heights, hydrogen=None):
++    """由立体坐标判 R/S。``ligands`` 按优先级降序；含隐式氢时只给三个。"""
++    cx, cy = positions[center]
++
++    def vector(point, z):
++        return (point[0] - cx, -(point[1] - cy), z)  # y 翻成向上
++
++    points = [vector(positions[v], heights.get(v, 0.0)) for v in ligands]
++    if len(points) == 3:
++        points.append(hydrogen if hydrogen else (0.0, 0.0, -20.0))
++    low = points[3]
++    a, b, c = [tuple(p[k] - low[k] for k in range(3)) for p in points[:3]]
++    det = (a[0] * (b[1] * c[2] - b[2] * c[1])
++           - a[1] * (b[0] * c[2] - b[2] * c[0])
++           + a[2] * (b[0] * c[1] - b[1] * c[0]))
++    return "R" if det < 0 else "S"
++
++
++#: (名称, 骨架, 手性中心, 按 CIP 降序的碳配体)，优先级为手工判定
++CASES = [
++    ("3-甲基己烷",
++     Skeleton(7, [(0, 1, 1), (1, 2, 1), (2, 3, 1), (3, 4, 1), (4, 5, 1), (2, 6, 1)]),
++     2, (3, 1, 6)),  # 丙基 > 乙基 > 甲基
++    ("3-甲基-1-戊烯",
++     Skeleton(6, [(0, 1, 2), (1, 2, 1), (2, 3, 1), (3, 4, 1), (2, 5, 1)]),
++     2, (1, 3, 5)),  # 乙烯基 > 乙基 > 甲基
++    ("3,4,4-三甲基-1-戊烯",
++     Skeleton(8, [(0, 1, 2), (1, 2, 1), (2, 3, 1), (3, 4, 1), (3, 5, 1),
++                  (3, 6, 1), (2, 7, 1)]),
++     2, (3, 1, 7)),  # 叔丁基 > 乙烯基 > 甲基
++    ("3-甲基-3-乙基-1-己烯",
++     Skeleton(9, [(0, 1, 2), (1, 2, 1), (2, 3, 1), (3, 4, 1), (4, 5, 1),
++                  (2, 6, 1), (6, 7, 1), (2, 8, 1)]),
++     2, (1, 3, 6, 8)),  # 乙烯基 > 丙基 > 乙基 > 甲基，季碳无氢
++]
++
++
++class TestLabelsMatchTheDrawing(unittest.TestCase):
++    def test_flat_drawing(self):
++        """默认画法：隐式氢在纸面后方。"""
++        for name, skeleton, center, ligands in CASES:
++            if len(ligands) != 3:
++                continue
++            with self.subTest(name):
++                positions = layout(skeleton)
++                self.assertEqual(rs_labels(skeleton, positions)[center],
++                                 handedness(center, ligands, positions, {}))
++
++    def test_wedge_and_hash_drawing(self):
++        for name, skeleton, center, ligands in CASES:
++            draws = stereoisomer_draws(skeleton)
++            self.assertEqual({d["rs"][center] for _, d, _, _ in draws}, {"R", "S"})
++            for _, draw, label, _ in draws:
++                with self.subTest(name, label=label):
++                    heights = {}
++                    heights.update((v, 20.0) for c, v in draw["wedges"] if c == center)
++                    heights.update((v, -20.0) for c, v in draw["hashes"] if c == center)
++                    hydrogen = None
++                    for c, tip in draw["h_wedges"]:
++                        if c == center:
++                            x, y = draw["positions"][center]
++                            hydrogen = (tip[0] - x, -(tip[1] - y), 20.0)
++                    self.assertEqual(
++                        draw["rs"][center],
++                        handedness(center, ligands, draw["positions"], heights, hydrogen))
++
++
++class TestCipPriority(unittest.TestCase):
++    def test_substituent_order(self):
++        """常见取代基的优先级，由高到低（SMILES 首个碳是连接点的甲基）。"""
++        ordered = [
++            ("乙炔基", "CC#C"), ("叔丁基", "CC(C)(C)C"), ("乙烯基", "CC=C"),
++            ("异丙基", "CC(C)C"), ("异丁基", "CCC(C)C"), ("丙基", "CCCC"),
++            ("乙基", "CCC"), ("甲基", "CC"),
++        ]
++        keys = [_ligand_key(parse_smiles(text).adjacency(), 1, 0)
++                for _, text in ordered]
++        for (high, _), (low, _), a, b in zip(ordered, ordered[1:], keys, keys[1:]):
++            with self.subTest("{} > {}".format(high, low)):
++                self.assertGreater(a, b)
++
++    def test_branches_are_not_pooled_within_a_sphere(self):
++        # 3-戊基与 1,2-二甲基丙基：各球层的键数相同，但不是同一个取代基
++        skeleton = parse_smiles("CC(C(CC)CC)C(C)C(C)C")
++        self.assertEqual([c for c, _ in stereocenters(skeleton)], [1, 7])
++
++
++class TestCounts(unittest.TestCase):
++    def test_textbook_counts(self):
++        for name, text, expected in (
++            ("2-丁烯", "CC=CC", 2),
++            ("3-甲基己烷", "CCC(C)CCC", 2),
++            ("3,4-二甲基己烷", "CCC(C)C(C)CC", 3),
++            ("1,2-二甲基环丙烷", "CC1CC1C", 3),
++            # 对称分子里成对的单元必须一起交换：(2^4 + 2^2) / 2 = 10
++            ("4,5-二甲基-2,6-辛二烯", "CC=CC(C)C(C)C=CC", 10),
++            ("3,4,5,6-四甲基辛烷", "CCC(C)C(C)C(C)C(C)CC", 10),
++        ):
++            with self.subTest(name):
++                self.assertEqual(stereoisomer_count(parse_smiles(text)), expected)
++
++
++if __name__ == "__main__":
++    unittest.main()
+
+From ce99b19c210bd8a0c5c00accca1392ff463eed63 Mon Sep 17 00:00:00 2001
+From: yb <yanhf@pku.edu.cn>
+Date: Thu, 24 Dec 2026 10:31:25 -0500
+Subject: [PATCH 3/4] =?UTF-8?q?fix:=20=E8=B6=8A=E7=95=8C=E5=8F=82=E6=95=B0?=
+ =?UTF-8?q?=E4=B8=8E=E5=86=99=E6=96=87=E4=BB=B6=E5=A4=B1=E8=B4=A5=E7=BB=99?=
+ =?UTF-8?q?=E5=87=BA=E6=8F=90=E7=A4=BA=EF=BC=8C=E4=B8=8D=E5=86=8D=E6=8A=9B?=
+ =?UTF-8?q?=20traceback=20=E6=88=96=E8=BF=94=E5=9B=9E=20500?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ src/isomer/cli.py    | 22 ++++++++++++++++++++--
+ src/isomer/server.py |  5 ++++-
+ tests/test_cli.py    |  8 ++++++++
+ tests/test_server.py |  8 ++++++++
+ 4 files changed, 40 insertions(+), 3 deletions(-)
+
+diff --git a/src/isomer/cli.py b/src/isomer/cli.py
+index 2e5205e..4ddd7eb 100644
+--- a/src/isomer/cli.py
++++ b/src/isomer/cli.py
+@@ -514,6 +514,21 @@ def command_bench(args):
+ """
+ 
+ 
++def _int_between(low, high=None):
++    """argparse 的 ``type``：限定范围的整数，越界时给出中文说明。"""
++    def convert(text):
++        try:
++            value = int(text)
++        except ValueError:
++            raise argparse.ArgumentTypeError("应为整数，收到 {!r}".format(text))
++        if value < low or (high is not None and value > high):
++            raise argparse.ArgumentTypeError(
++                "应不小于 {}".format(low) if high is None
++                else "应在 {} 到 {} 之间".format(low, high))
++        return value
++    return convert
++
++
+ def build_parser():
+     parser = argparse.ArgumentParser(
+         prog="isomer",
+@@ -541,7 +556,7 @@ def add_common(sp):
+         )
+         sp.add_argument(
+             "--max-render",
+-            type=int,
++            type=_int_between(1),
+             default=60,
+             help="最多显示/渲染多少个（默认 60，计数不受影响）",
+         )
+@@ -603,7 +618,7 @@ def add_common(sp):
+ 
+     sp = sub.add_parser("serve", help="启动本地网页界面")
+     sp.add_argument("--host", default="127.0.0.1")
+-    sp.add_argument("--port", type=int, default=8000)
++    sp.add_argument("--port", type=_int_between(0, 65535), default=8000)
+     sp.add_argument(
+         "--limit",
+         type=int,
+@@ -635,6 +650,9 @@ def main(argv=None):
+     except ComplexError as error:
+         print("配合物输入有误：{}".format(error), file=sys.stderr)
+         return 2
++    except OSError as error:
++        print("文件读写失败：{}".format(error), file=sys.stderr)
++        return 1
+     except KeyboardInterrupt:
+         print("\n已中断", file=sys.stderr)
+         return 130
+diff --git a/src/isomer/server.py b/src/isomer/server.py
+index b9e1601..1779a1b 100644
+--- a/src/isomer/server.py
++++ b/src/isomer/server.py
+@@ -117,7 +117,10 @@ def build_payload(formula, kind="all", max_render=DEFAULT_MAX_RENDER,
+         limit = WEB_MAX_CARBONS
+     if kind not in VALID_KINDS:
+         raise FormulaError("类别必须是 {} 之一，收到 {!r}".format("/".join(VALID_KINDS), kind))
+-    max_render = max(1, min(int(max_render), HARD_MAX_RENDER))
++    try:
++        max_render = max(1, min(int(max_render), HARD_MAX_RENDER))
++    except (TypeError, ValueError, OverflowError):
++        raise FormulaError("max_render 必须是整数，收到 {!r}".format(max_render))
+ 
+     started = time.time()
+     isomer_set = _CACHE.get(formula, limit)
+diff --git a/tests/test_cli.py b/tests/test_cli.py
+index 37b703d..67a5112 100644
+--- a/tests/test_cli.py
++++ b/tests/test_cli.py
+@@ -240,6 +240,14 @@ def test_missing_positional_argument_is_argparse_error(self):
+             run_cli(["list"])
+         self.assertEqual(caught.exception.code, 2)
+ 
++    def test_out_of_range_numbers_are_argparse_errors(self):
++        for argv in (["list", "C6H14", "--max-render", "-2"],
++                     ["serve", "--port", "99999"]):
++            with self.subTest(argv=argv):
++                with self.assertRaises(SystemExit) as caught:
++                    run_cli(argv)
++                self.assertEqual(caught.exception.code, 2)
++
+     def test_unknown_kind_is_argparse_error(self):
+         with self.assertRaises(SystemExit):
+             run_cli(["list", "C5H12", "--kind", "not-a-kind"])
+diff --git a/tests/test_server.py b/tests/test_server.py
+index 2309bfe..bce46da 100644
+--- a/tests/test_server.py
++++ b/tests/test_server.py
+@@ -327,6 +327,14 @@ def test_json_array_body_is_400(self):
+         self.assertEqual(status, 400)
+         self.assertIn("JSON 对象", payload["error"])
+ 
++    def test_non_integer_max_render_is_400(self):
++        for value in ("abc", None, [1]):
++            with self.subTest(value=value):
++                status, payload = self.post(
++                    "/api/enumerate", {"formula": "C5H12", "max_render": value})
++                self.assertEqual(status, 400)
++                self.assertIn("max_render", payload["error"])
++
+     def test_empty_body_is_400(self):
+         status, payload = self.post("/api/enumerate", b"", raw=True)
+         self.assertEqual(status, 400)
+
+From 9b59c730208ac49644a54f3690549b9e5af2636b Mon Sep 17 00:00:00 2001
+From: yb <yanhf@pku.edu.cn>
+Date: Thu, 24 Dec 2026 10:31:25 -0500
+Subject: [PATCH 4/4] =?UTF-8?q?docs:=20=E6=8C=89=E4=BF=AE=E6=AD=A3?=
+ =?UTF-8?q?=E5=90=8E=E7=9A=84=E5=AE=9E=E9=99=85=E8=BE=93=E5=87=BA=E6=9B=B4?=
+ =?UTF-8?q?=E6=96=B0=E6=95=B0=E5=AD=97=E4=B8=8E=E5=B1=80=E9=99=90=E8=AF=B4?=
+ =?UTF-8?q?=E6=98=8E?=
+MIME-Version: 1.0
+Content-Type: text/plain; charset=UTF-8
+Content-Transfer-Encoding: 8bit
+
+Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>
+---
+ README.md          | 99 ++++++++++++++++++++++++++--------------------
+ docs/usage.md      | 11 +++---
+ docs/validation.md | 36 +++++++++++++----
+ 3 files changed, 91 insertions(+), 55 deletions(-)
+
+diff --git a/README.md b/README.md
+index 41cc4c3..3ebfcaf 100644
+--- a/README.md
++++ b/README.md
+@@ -28,9 +28,9 @@ C8H14 的不饱和度 = 2
+   炔烃（一个 C≡C、无环）             32
+   二烯烃（两个 C=C、无环）           120
+   环烯烃（一个环 + 一个 C=C）        320
+-  双环烷烃（两个环、全单键）         154
+-  合计                               626
+-  规范形去重后唯一值 = 626（应与合计相等）
++  双环烷烃（两个环、全单键）         182
++  合计                               654
++  规范形去重后唯一值 = 654（应与合计相等）
+ ```
+ 
+ ---
+@@ -60,10 +60,10 @@ C8H14 的不饱和度 = 2
+ | 分子式解析与合法性校验 | 非法输入给出化学上的解释，而不是崩溃 | 已达成，14 类错误各有专门提示 |
+ | 烷烃枚举 | 数量与 OEIS A000602 一致 | 已达成，n=1…16 全部吻合 |
+ | 单烯烃 / 环烷烃枚举 | 与手工核对、与暴力穷举一致 | 已达成 |
+-| 不饱和度 2 枚举（炔烃 / 二烯烃 / 环烯烃 / 双环烷烃） | 四类之和 = 规范形去重后唯一值；sp 碳直线、双环核心分解有专门测试 | 已达成，C5H8=26、C6H10=76、C8H14=626 |
++| 不饱和度 2 枚举（炔烃 / 二烯烃 / 环烯烃 / 双环烷烃） | 四类之和 = 规范形去重后唯一值；sp 碳直线、双环核心分解有专门测试 | 已达成，C5H8=26、C6H10=77、C8H14=654 |
+ | 立体化学（R/S 与 Z/E） | `--stereo` 把立体异构体分别列出：2-丁烯 (E)/(Z)、3-甲基己烷 (R)/(S) 与教材一致；楔形/散列键画法有专门测试 | 已达成 |
+ | 去重（同构判定） | 输出的规范形两两不同，且与 O(n!) 暴力同构判定给出相同划分 | 已达成 |
+-| SMILES 输出 | 能被自己的解析器读回并还原出同一个分子式 | 已达成，DBE 0/1 骨架由测试自动断言，DBE 2 骨架 945/945 |
++| SMILES 输出 | 能被自己的解析器读回并还原出同一个分子式 | 已达成，DBE 0/1 骨架由测试自动断言，DBE 2 骨架 979/979 |
+ | 碳骨架 2D 渲染（键线式） | 键落在 60° 晶格上（键角 60°/120°，sp 碳 180°），原子间距 ≥ 键长、键不交叉，SVG 良构 | 已达成 |
+ | 内置物性与谱图数据 | 枚举结果能按 SMILES 精确命中数据库；质谱/红外按峰值数据自绘，来源标注清楚 | 已达成，125 个常见化合物，C4–C7 全覆盖 |
+ | 配合物立体异构体枚举 | 6 种构型 × 单齿/双齿配体；16 个单齿 + 10 个双齿教科书案例全部吻合；手性判定经独立群轨道交叉验证 | 已达成 |
+@@ -155,12 +155,13 @@ C8H14 的不饱和度 = 2
+   内部不相交的路径连接）、**8 字形**（一个 4 度顶点连着两个环）、
+   **哑铃型**（两个环各带一个 3 度顶点，中间用桥连接）。三种形态分别
+   构造：θ 图枚举路径长度三元组 + 剩余价分配悬挂树；8 字形枚举环长对 +
+-  项链最小表示；哑铃型用"带附着点的标记珠"钉死旋转自由度再分配。三种
++  路径最小表示（公共顶点钉死了旋转，只剩翻转）；哑铃型用"带附着点的
++  标记珠"钉死旋转自由度再分配，桥可以没有中间碳（联环丙烷）。三种
+   核心互不同构（度分布不同），候选统一交给规范形去重。
+ 
+ **立体化学**（`stereo.py`）在构造骨架之上加一层：先找**手性中心**
+-（四价、全单键、四个配体两两可区分的碳——配体大小用 CIP 球层展开法比较，
+-键级高者优先）和**顺反双键**（两端各有两个可区分取代基的 C=C；累积双键
++（四价、全单键、四个配体两两可区分的碳——配体大小按 CIP 规则逐球层
++比较原子序数，双键折算成复制碳）和**顺反双键**（两端各有两个可区分取代基的 C=C；累积双键
+ 共面性被破坏不算；≤7 元环内双键被环锁死为顺式不算），每个立体单元取 ±
+ 两种符号，2^k 种组合用**带立体标注的规范形**去重。
+ 
+@@ -181,8 +182,9 @@ C8H14 的不饱和度 = 2
+ 
+ **双环图**：先剥叶得到核心，按度分布识别三种形态再分别取最小：
+ θ 图的同构群 = S3（置换三条路径）× Z2（桥头互换并整体反转三条路径），
+-规范形取 6×2 个拼接串的最小值（路径不能单独反转——那会把悬挂树错位）；
+-8 字形 = Z2（交换两环）× 各环二面体群，规范形 = 两个环项链最小表示排序；
++规范形取 6×2 个拼接串的最小值（路径不能单独反转——那会把悬挂树错位；
++桥头的悬挂树随读出方向一起交换）；8 字形 = Z2（交换两环）× 各环的翻转
++（公共顶点固定，不能旋转），规范形 = 两段路径最小表示排序；
+ 哑铃型 = 各环"保附着点的二面体子群"× Z2（两环互换 + 桥反转同时发生），
+ 规范形取 2×2 种拼接的最小值。
+ 
+@@ -409,20 +411,26 @@ C6H12  共 25 个构造异构体，其中环烷烃（一个环、全单键） 12
+ 
+ ```
+ $ py run.py list C8H14 --kind bicyclic --stereo --max-render 6
+-C8H14  共 626 个构造异构体，其中双环烷烃（两个环、全单键） 154 个
++C8H14  共 654 个构造异构体，其中双环烷烃（两个环、全单键） 182 个
+ #    SMILES              最长链  支化点  环  双键  碳类型                       立体
+ ------------------------------------------------------------------------------------
+-1-1  C12(CC2)C(C1)(C)CC  7       2       3   -     伯碳×2 仲碳×4 季碳×2         (S)
+-1-2  C12(CC2)C(C1)(C)CC  7       2       3   -     伯碳×2 仲碳×4 季碳×2         (R)
+-2-1  C12(CC2)C(C1)C(C)C  7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (S)
+-2-2  C12(CC2)C(C1)C(C)C  7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (R)
+-3-1  C12(CC2)C(C1)CCC    8       2       3   -     伯碳×1 仲碳×5 叔碳×1 季碳×1  (S)
+-3-2  C12(CC2)C(C1)CCC    8       2       3   -     伯碳×1 仲碳×5 叔碳×1 季碳×1  (R)
+-4    C12(CC2)C(C)(C)C1C  6       3       3   -     伯碳×3 仲碳×2 叔碳×1 季碳×2  1
++1-1  C12(CC2)C(C1)(C)CC  7       2       3   -     伯碳×2 仲碳×4 季碳×2         (R)
++1-2  C12(CC2)C(C1)(C)CC  7       2       3   -     伯碳×2 仲碳×4 季碳×2         (S)
++2-1  C12(CC2)C(C1)C(C)C  7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (R)
++2-2  C12(CC2)C(C1)C(C)C  7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (S)
++3-1  C12(CC2)C(C1)CCC    8       2       3   -     伯碳×1 仲碳×5 叔碳×1 季碳×1  (R)
++3-2  C12(CC2)C(C1)CCC    8       2       3   -     伯碳×1 仲碳×5 叔碳×1 季碳×1  (S)
++4-1  C12(CC2)C(C)(C)C1C  6       3       3   -     伯碳×3 仲碳×2 叔碳×1 季碳×2  (R)
++4-2  C12(CC2)C(C)(C)C1C  6       3       3   -     伯碳×3 仲碳×2 叔碳×1 季碳×2  (S)
++5-1  C12(CC2)C(C)C1CC    7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (R,R)
++5-2  C12(CC2)C(C)C1CC    7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (R,S)
++5-3  C12(CC2)C(C)C1CC    7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (S,R)
++5-4  C12(CC2)C(C)C1CC    7       3       3   -     伯碳×2 仲碳×3 叔碳×2 季碳×1  (S,S)
++6    C12(CC2)C(C)(C)CC1  7       2       3   -     伯碳×2 仲碳×4 季碳×2         1
+ ```
+ 
+ `--stereo` 时每个手性骨架按对映体分别列出（`(S)` / `(R)`），不带符号的
+-`1` 表示该构造异构体没有立体异构（如 #4 无手性中心）。2-丁烯的 (E)/(Z)
++`1` 表示该构造异构体没有立体异构（如 #6 无手性中心）。2-丁烯的 (E)/(Z)
+ 同理：
+ 
+ ```
+@@ -501,13 +509,13 @@ SMILES 和描述符；上方的"筛选 SMILES"框可以在**不重新请求后
+ 
+ ```
+ $ py run_tests.py
+-...............................................................................................................................................................................................................
++.............................................................................................................................................................................................................................
+ ----------------------------------------------------------------------
+-Ran 207 tests in 133.636s
++Ran 221 tests in 91.552s
+ 
+ OK
+ 
+-运行 207 个用例，失败 0，错误 0，跳过 0
++运行 221 个用例，失败 0，错误 0，跳过 0
+ ```
+ 
+ ### 5.1 对照权威数据（OEIS A000602）
+@@ -562,7 +570,7 @@ C4H8（5 种）和 C5H10（10 种）是逐个写出中文名核对的：
+   有两个相同取代基，不是顺反立体源）✓
+ - **3-甲基己烷**：C3 上连 H、CH3、乙基、丙基四个两两不同的配体，是手性
+   中心，`--stereo` 给出 (R)/(S) 一对；2,3-二甲基戊烷只有一个手性中心
+-  （C4），也是 2 个立体异构体 ✓
++  （C3），也是 2 个立体异构体 ✓
+ - **1,2-二甲基环丙烷**：两个取代碳都是手性中心（两个环路径天然不同），
+   输出 (S,S)、(R,R)（反式对映体对）与 (R,S)（meso，顺式）共 3 个
+   立体异构体——正是教材"顺反异构 + 反式再分手性"的结论 ✓
+@@ -575,7 +583,7 @@ C4H8（5 种）和 C5H10（10 种）是逐个写出中文名核对的：
+   独立经验检验。
+ - **SMILES 往返一致**：`to_smiles` → `parse_smiles` → 重建分子式。不饱和度
+   0/1 的 14 个分子式（139 个骨架）由测试套件自动断言；不饱和度 2 的
+-  C5H8–C8H14 共 945 个骨架另跑脚本核对，**1084/1084 一致**。
++  C5H8–C8H14 共 979 个骨架另跑脚本核对，**1118/1118 一致**。
+ - 每个骨架都通过 `validate()`（连通、不超价、无自环、键级合法），
+   且反推出的分子式等于输入的分子式。
+ - 结果顺序确定（同一输入两次枚举的规范形序列完全相同）。
+@@ -587,7 +595,7 @@ C4H8（5 种）和 C5H10（10 种）是逐个写出中文名核对的：
+ | `""` | 退出码 2，"分子式不能为空" |
+ | `H2O` | 退出码 2，"暂不支持元素 O：当前只处理碳氢化合物…" |
+ | `C6H8` | 退出码 2，"分子式 C6H8 的不饱和度为 3，超出当前支持范围（0、1 或 2）。不饱和度 ≥3 时圈秩与多键的组合需要通用图同构算法…" |
+-| `C6H10 --kind bicyclic` | 退出码 0，"共 76 个构造异构体，其中双环烷烃（两个环、全单键） 16 个" |
++| `C6H10 --kind bicyclic` | 退出码 0，"共 77 个构造异构体，其中双环烷烃（两个环、全单键） 17 个" |
+ | `CH2` | 退出码 2，"分子式 CH2 不合法：一个碳原子既无法成环也无法形成碳碳双键" |
+ | `C6H15` | 退出码 2，"氢原子过多" |
+ | `C6H13` | 退出码 2，"氢原子数不合法"（奇数个氢对 CnHm 不可能） |
+@@ -611,20 +619,20 @@ C4H8（5 种）和 C5H10（10 种）是逐个写出中文名核对的：
+ | C13 | 802 | 0.94s | 5690 | 1.40s | 8506 | 8.11s |
+ | C14 | 1858 | 11.07s | 14397 | 16.65s | 22565 | 14.31s |
+ 
+-不饱和度 2（四类合计，同一台机器单独计时）：
++不饱和度 2（四类合计；CPython 3.14，Linux，单机单次）：
+ 
+ | 碳数 | 异构体数 | 耗时 |
+ | :-- | --: | --: |
+-| C6H10 | 76 | 0.01s |
+-| C8H14 | 626 | 0.09s |
+-| C10H18 | 5 143 | 0.85s |
+-| C11H20 | 14 741 | 2.71s |
+-| C12H22 | 42 337 | 8.82s |
+-| C13H24 | 121 488 | 27.18s |
+-| C14H26 | 348 863 | 79.13s |
+-
+-这张表就是 CLI 默认上限取 14、网页端取 12 的依据：C12H22 有 42 337 个
+-异构体、冷启动 8.82 s（C8H14 网页端全流程 0.378 s），交互体验还行；
++| C6H10 | 77 | 0.01s |
++| C8H14 | 654 | 0.05s |
++| C10H18 | 5 568 | 0.52s |
++| C11H20 | 16 216 | 2.59s |
++| C12H22 | 47 279 | 8.31s |
++| C13H24 | 137 451 | 25.04s |
++| C14H26 | 399 352 | 70.40s |
++
++这张表就是 CLI 默认上限取 14、网页端取 12 的依据：C12H22 有 47 279 个
++异构体、冷启动 8.31 s（C8H14 网页端全流程 0.30 s），交互体验还行；
+ 再往上就要等几十秒到几分钟，不适合放在网页里。
+ 
+ ### 5.7 配合物枚举的验证
+@@ -672,8 +680,11 @@ C4H8（5 种）和 C5H10（10 种）是逐个写出中文名核对的：
+    错误答案。
+ 3. **立体化学只覆盖 R/S 与 Z/E**。每个立体单元独立取 ± 两种符号后组合
+    去重，覆盖手性中心与顺反双键的常规情形；累积二烯的轴手性、反式环辛烯
+-   的平面手性不在范围内。`--stereo` 输出的是按立体异构体分别列出的 2D
+-   画法（楔形/散列键、双键两侧取代基），不模拟构象。
++   的平面手性不在范围内。要靠别的中心的构型才能区分的"假不对称"中心也
++   不计，所以 1,3-二甲基环丁烷、1,4-二甲基环己烷的顺反异构会少算；双环
++   骨架则没有剔除小环上实际不存在的桥头构型，计数是组合上界。
++   `--stereo` 输出的是按立体异构体分别列出的 2D 画法（楔形/散列键、双键
++   两侧取代基），不模拟构象。
+ 4. **SMILES 不是规范 SMILES**。输出的字符串是**合法**的、能被自己的解析器
+    读回，但不保证与 RDKit/Daylight 的规范形式一致。去重用的是内部规范形，
+    不依赖 SMILES。
+@@ -712,7 +723,7 @@ IsomerEnumerator/
+ ├── data/
+ │   ├── compounds.json      # 125 个化合物的物性 + 谱图峰值数据（带来源标注）
+ │   └── complexes.json      # 12 张配合物磁化率卡片（LB II/27A 摘录，章节号 + DOI）
+-├── src/isomer/             # 核心代码，5889 行
++├── src/isomer/             # 核心代码，6040 行
+ │   ├── formula.py          #   分子式解析与合法性校验
+ │   ├── graph.py            #   Skeleton：带键级的图 + 连通性/价键/找环
+ │   ├── canonical.py        #   规范形：树的取根、单环项链、双环核心分解
+@@ -734,9 +745,11 @@ IsomerEnumerator/
+ ├── tools/
+ │   └── fetch_compound_data.py  # 从 NIST WebBook / PubChem 抓取数据（节流+重试+断点+补抓）
+ ├── web/                    # 前端，1041 行，原生 JS，无 CDN
+-├── tests/                  # 测试，3082 行
++├── tests/                  # 测试，3387 行
+ │   ├── helpers.py          #   独立的暴力参考实现（穷举 + O(n!) 同构判定）
+ │   ├── test_bruteforce.py  #   三层交叉验证
++│   ├── test_bicyclic.py    #   不饱和度 2：分类计数 + 独立加键穷举
++│   ├── test_stereo.py      #   CIP 优先级 + 图上 R/S 与楔形一致 + 立体计数
+ │   ├── test_enumerate.py   #   对照 OEIS 与手工核对的化学事实
+ │   ├── test_complexes.py   #   配合物：教科书计数 + 群轨道交叉验证 + 3D 渲染/旋转帧 + SVG/CLI + 数据卡片
+ │   ├── test_data.py        #   数据文件完整性 + 谱图 SVG + data 子命令
+@@ -813,14 +826,14 @@ IsomerEnumerator/
+   - 烷烃数量对照 OEIS A000602：n = 1…16 全部吻合
+   - 暴力穷举交叉验证：n ≤ 7 三类骨架数量一致；n ≤ 6 与 O(n!) 排列不变量
+     给出相同划分
+-  - 不饱和度 2：四类之和 = 规范形去重后唯一值（C5H8=26、C6H10=76、
+-    C7H12=217、C8H14=626、C12H22=42337 逐项相等）；C5H8 的 26 个
++  - 不饱和度 2：四类之和 = 规范形去重后唯一值（C5H8=26、C6H10=77、
++    C7H12=222、C8H14=654、C12H22=47279 逐项相等），并与独立加键穷举一致；C5H8 的 26 个
+     异构体逐个写出中文名核对；sp 碳 180° 直线、双环核心分解与布局
+     有专门测试
+   - 立体化学：2-丁烯 (E)/(Z)、3-甲基己烷 (R)/(S)、1,2-二甲基环丙烷
+     (S,S)/(R,R)/(R,S) 与教材一致；楔形/散列键放置有专门测试
+   - SMILES 往返：不饱和度 0/1 的 139 个骨架由测试自动断言，不饱和度 2
+-    的 C5H8–C8H14 共 945 个骨架另跑脚本核对，1084/1084 一致
++    的 C5H8–C8H14 共 979 个骨架另跑脚本核对，1118/1118 一致
+   - 配合物枚举：26 个教科书案例（16 单齿 + 10 双齿）与教材结果一致；
+     手性判定与对映体配对经独立实现的群轨道交叉验证
+     （手性 ⇔ 全对称群轨道 = 2 × 旋转群轨道，对每个异构体逐一检查）
+diff --git a/docs/usage.md b/docs/usage.md
+index ee80451..dc556a6 100644
+--- a/docs/usage.md
++++ b/docs/usage.md
+@@ -597,11 +597,12 @@ IsomerEnumerator 网页界面已启动：http://127.0.0.1:8000
+ 
+ 用之前值得知道的几件事，详细论证在 [design.md](design.md) 和 README 里：
+ 
+-1. **只有碳氢、只有 Ω=0 和 Ω=1**。不含炔烃、二烯烃、双环、芳香环，
+-   不含任何杂原子（O、N、卤素…）。
+-2. **有机部分不含立体异构**。顺反（Z/E）和对映（R/S）都不区分——
+-   1,2-二甲基环丙烷的顺式和反式在这里是同一个结果。配合物部分恰好
+-   相反：手性判定（对映体配对）是它的核心功能（见 §6）。
++1. **只有碳氢、只有不饱和度 0、1、2**。不含芳香环，不含任何杂原子
++   （O、N、卤素…）。
++2. **有机部分的计数以构造异构体为准**，R/S 与 Z/E 要用 `--stereo` 展开。
++   展开时只认四个配体构造上两两不同的手性中心，1,4-二甲基环己烷这类
++   "假不对称"的顺反异构不计；双环骨架的立体数是组合上界，没有剔除小环
++   上实际不存在的桥头构型。
+ 3. **SMILES 不是规范 SMILES**。它保证"同一分子式下每个异构体的串互不相同"
+    且能被自带解析器读回同一骨架（往返测试 276/276 通过），
+    但**不能**拿它和 RDKit / PubChem 的 canonical SMILES 直接比对字符串。
+diff --git a/docs/validation.md b/docs/validation.md
+index c4b7ac5..f708d52 100644
+--- a/docs/validation.md
++++ b/docs/validation.md
+@@ -11,24 +11,25 @@
+ ## 1. 一键复现
+ 
+ ```bash
+-py run_tests.py              # 全部 207 个用例
++py run_tests.py              # 全部 221 个用例
+ py run_tests.py test_enumerate -v    # 只跑对照 OEIS 的那组
+ py run.py bench --start 1 --max 12   # 性能表
+ ```
+ 
+-完整一轮本轮实测 133.6 秒（受机器负载影响，此前 178 个用例时实测约
++完整一轮本轮实测 91.6 秒（CPython 3.14，Linux；Windows 上 207 个用例时为
++133.6 秒，受机器负载影响，此前 178 个用例时实测约
+ 32 秒、191 个用例时约 106 秒）。`test_bruteforce.py`（暴力穷举交叉
+ 验证）单独跑 11.0 秒。
+ 
+ ```
+ $ py run_tests.py
+-...............................................................................................................................................................................................................
++.............................................................................................................................................................................................................................
+ ----------------------------------------------------------------------
+-Ran 207 tests in 133.636s
++Ran 221 tests in 91.552s
+ 
+ OK
+ 
+-运行 207 个用例，失败 0，错误 0，跳过 0
++运行 221 个用例，失败 0，错误 0，跳过 0
+ ```
+ 
+ 各文件覆盖：
+@@ -38,11 +39,13 @@ OK
+ | `test_formula.py` | 9 | 分子式解析，14 类非法输入的具体报错文本 |
+ | `test_enumerate.py` | 13 | OEIS 对照、分类计数、硬性不变量、上限护栏 |
+ | `test_bruteforce.py` | 4 | 三层交叉验证（见 §4） |
++| `test_bicyclic.py` | 7 | 不饱和度 2：分类计数 + 独立加键穷举（见 §4.5） |
++| `test_stereo.py` | 5 | CIP 优先级、图上 R/S 与楔形/散列一致、立体计数 |
+ | `test_smiles.py` | 10 | 往返一致、已知分子、解析器拒绝非法输入 |
+ | `test_descriptors.py` | 17 | 手工算出的描述符期望值 |
+ | `test_layout_svg.py` | 21 | 晶格布局几何、sp 直线、SVG 良构 XML、星形兜底不变量与交叉自由 |
+-| `test_cli.py` | 28 | 6 个子命令、截断、JSON、错误退出码 |
+-| `test_server.py` | 33 | payload 结构、参数钳制、真实 HTTP 往返、目录穿越 |
++| `test_cli.py` | 29 | 6 个子命令、截断、JSON、错误退出码 |
++| `test_server.py` | 34 | payload 结构、参数钳制、真实 HTTP 往返、目录穿越 |
+ | `test_data.py` | 19 | 数据文件闭环、谱图 SVG 一致性、data 子命令 |
+ | `test_complexes.py` | 53 | 配合物：教科书计数 + 群轨道交叉验证 + 3D 渲染/旋转帧 + 数据卡片（见 §10） |
+ 
+@@ -211,6 +214,25 @@ for perm in permutations(range(skeleton.n)):
+ 
+ 任何一层单独都不够，三层合起来才构成完整论证。
+ 
++### 4.5 不饱和度 2：双环枚举的独立复核
++
++上面三层只覆盖不饱和度 0 和 1。早期版本的双环枚举因此漏掉了一批结构
++而没有被发现：C6H10 少 1 个、C7H12 少 5 个、C8H14 少 28 个。原因有三处：
++
++| 核心 | 问题 | 最小例子 |
++| :--- | :--- | :--- |
++| 哑铃型 | 没有生成两环直接成键的情形 | 联环丙烷 `C1CC1C1CC1` |
++| 8 字形 | 环上的取代位置被当成可以旋转 | 4-甲基与 5-甲基螺[2.3]己烷 |
++| θ 图 | 桥头的取代基没有和路径方向绑在一起 | `CC1CC2(C)CC12` 与 `CC1CC2CC12C` |
++
++`count` 的"规范形去重后唯一值 = 合计"查不出这类错误：被误并的结构在
++计数之前就已经消失了。现在 `tests/test_bicyclic.py` 用不依赖
++`isomer.canonical` 的办法核对：给每个环烷烃逐对加一根键，再用颜色细化 +
++排列不变量去重，n = 4…8 与 `bicyclics()` 的输出集合完全相同。
++
++另用 RDKit 做过一次外部对照（不是测试依赖）：C1–C9、不饱和度 0–2 的全部
++分子式，构造异构体集合逐一相同。
++
+ ---
+ 
+ ## 5. 一个失败案例：中心取根优化

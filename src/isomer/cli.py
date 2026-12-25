@@ -514,6 +514,21 @@ GALLERY_TEMPLATE = """<!DOCTYPE html>
 """
 
 
+def _int_between(low, high=None):
+    """argparse 的 ``type``：限定范围的整数，越界时给出中文说明。"""
+    def convert(text):
+        try:
+            value = int(text)
+        except ValueError:
+            raise argparse.ArgumentTypeError("应为整数，收到 {!r}".format(text))
+        if value < low or (high is not None and value > high):
+            raise argparse.ArgumentTypeError(
+                "应不小于 {}".format(low) if high is None
+                else "应在 {} 到 {} 之间".format(low, high))
+        return value
+    return convert
+
+
 def build_parser():
     parser = argparse.ArgumentParser(
         prog="isomer",
@@ -541,7 +556,7 @@ def build_parser():
         )
         sp.add_argument(
             "--max-render",
-            type=int,
+            type=_int_between(1),
             default=60,
             help="最多显示/渲染多少个（默认 60，计数不受影响）",
         )
@@ -603,7 +618,7 @@ def build_parser():
 
     sp = sub.add_parser("serve", help="启动本地网页界面")
     sp.add_argument("--host", default="127.0.0.1")
-    sp.add_argument("--port", type=int, default=8000)
+    sp.add_argument("--port", type=_int_between(0, 65535), default=8000)
     sp.add_argument(
         "--limit",
         type=int,
@@ -635,6 +650,9 @@ def main(argv=None):
     except ComplexError as error:
         print("配合物输入有误：{}".format(error), file=sys.stderr)
         return 2
+    except OSError as error:
+        print("文件读写失败：{}".format(error), file=sys.stderr)
+        return 1
     except KeyboardInterrupt:
         print("\n已中断", file=sys.stderr)
         return 130

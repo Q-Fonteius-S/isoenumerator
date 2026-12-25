@@ -10,13 +10,13 @@
    允许任意置换路径），会在生成侧产生重复，由规范形去重统一吸收——
    所以这里的 ``collisions`` 不恒为 0，与环烷烃枚举不同。
 
-2. **8 字形**：一个 4 度顶点 w 连着两个环，环长 ``k1 ≤ k2``。每个环用
-   无标记项链最小表示筛选；``k1 == k2`` 时两环可互换，只保留珠子序列
+2. **8 字形**：一个 4 度顶点 w 连着两个环，环长 ``k1 ≤ k2``。w 把环钉死，
+   环上其余顶点是一段路径，只能翻转、不能旋转，用路径最小表示筛选；``k1 == k2`` 时两环可互换，只保留珠子序列
    不降的一种次序。
 
-3. **哑铃型**：两个 3 度顶点 a、b 各在一个环上，由长度 ``L ≥ 1`` 的桥
-   连接。``L = 0`` 时两环共享一条边，a、b 之间出现三条路径（直达边 +
-   两条环弧），其实是 θ 图，归 θ 处理。每个环的珠子带一个"附着点"
+3. **哑铃型**：两个 3 度顶点 a、b 各在一个环上，由桥连接，``L ≥ 0`` 是桥
+   上中间碳的个数。``L = 0`` 表示 a、b 直接成键（如联环丙烷），两环没有
+   公共顶点，仍是哑铃而不是 θ 图。每个环的珠子带一个"附着点"
    标记珠：标记钉死旋转自由度，合法对称只剩"穿过标记珠的翻转"，
    用与规范形一致的 ``{恒等, 翻转}`` 最小表示筛选；两环 + 桥的整体
    方向再按规范形的"两端最小拼接"筛选一次，保证每个同构类只生成
@@ -31,7 +31,7 @@ from __future__ import annotations
 
 from itertools import product
 
-from .canonical import bicyclic_canonical, necklace_min
+from .canonical import bicyclic_canonical, path_min
 from .graph import MAX_VALENCE, Skeleton
 from .rings import attached_pool, compositions
 from .trees import tree_key
@@ -131,7 +131,7 @@ def _figure8(carbons, keep):
                         continue
                     for picked1 in product(*pools1):
                         beads1 = tuple(tree_key(tree) for tree in picked1)
-                        if necklace_min(beads1) != beads1:
+                        if path_min(beads1) != beads1:
                             continue
                         for comp2 in compositions(e2, n2):
                             pools2 = [attached_pool(x, MAX_VALENCE - 2)
@@ -141,7 +141,7 @@ def _figure8(carbons, keep):
                             for picked2 in product(*pools2):
                                 beads2 = tuple(tree_key(tree)
                                                for tree in picked2)
-                                if necklace_min(beads2) != beads2:
+                                if path_min(beads2) != beads2:
                                     continue
                                 if k1 == k2 and beads1 > beads2:
                                     continue
@@ -151,17 +151,19 @@ def _figure8(carbons, keep):
 
 
 def _dumbbell_bonds(k1, k2, L):
-    """哑铃核心键：a=0、环 1 占 1..k1-1、桥占 k1..k1+L-1、b=k1+L、环 2 接着排。"""
+    """哑铃核心键：a=0、环 1 占 1..k1-1、桥占 k1..k1+L-1、b=k1+L、环 2 接着排。
+
+    ``L = 0`` 时桥上没有中间碳，a 与 b 直接成键。
+    """
     bonds = []
     for i in range(k1 - 2):
         bonds.append((1 + i, 2 + i, 1))
     bonds.append((0, 1, 1))
     bonds.append((0, k1 - 1, 1))
-    bonds.append((0, k1, 1))
-    for i in range(L - 1):
-        bonds.append((k1 + i, k1 + i + 1, 1))
     b = k1 + L
-    bonds.append((k1 + L - 1, b, 1))
+    bonds.append((0, k1, 1))  # L = 0 时 k1 就是 b
+    for i in range(L):
+        bonds.append((k1 + i, k1 + i + 1, 1))
     first2 = b + 1
     for i in range(k2 - 2):
         bonds.append((first2 + i, first2 + i + 1, 1))
@@ -171,10 +173,10 @@ def _dumbbell_bonds(k1, k2, L):
 
 
 def _dumbbell(carbons, keep):
-    """哑铃核心：两环各带一个 3 度附着点，由长度 L ≥ 1 的桥连接。"""
+    """哑铃核心：两环各带一个 3 度附着点，由含 L ≥ 0 个中间碳的桥连接。"""
     for k1 in range(3, carbons + 1):
         for k2 in range(3, carbons + 1):
-            for L in range(1, carbons + 1):
+            for L in range(carbons + 1):
                 core = k1 + k2 + L
                 if core > carbons:
                     break

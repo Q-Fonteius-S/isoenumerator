@@ -1,13 +1,16 @@
 """R/S 与 Z/E 立体化学：手性中心与顺反双键的识别、计数和 2D 标注。
 
-**CIP 优先级（球层展开法）**
+**CIP 优先级（层级有向图）**
 
-配体之间比大小是 R/S、Z/E 的地基。全部原子都是碳，唯一需要区分的是
-"沿哪条键级到达"，于是配体签名 = ``(到达键级, 第 1 球层, 第 2 球层, ...)``，
-每个球层是从上一球层新到达的顶点所用键级的**降序多重集**。双键/三键按
-幻原子规则处理：键级越高，等效于该邻居出现次数越多，优先级越高。逐球层
-比较与 CIP 的逐球规则一致；所有球层都相同 ⟺ 两配体对 CIP 不可区分。
-隐式氢是优先级最低的配体，签名为 ``(0,)``。
+配体之间比大小是 R/S、Z/E 的地基。从手性中心（或双键一端）出发，把配体
+展开成一棵树：每个碳补足三个后继——真实邻居、双键/三键与环闭合处的
+**复制碳**（其后继是三个幻原子）、隐式氢。同一父亲的后继按各自的完整
+签名降序排列，再逐球层比较原子序数。两点不能省：
+
+* 双键要写成"多一个复制碳"，不能直接比键级：叔丁基 ``{C,C,C}`` 高于
+  乙烯基 ``{C,C,H}``，直接比键级会得出相反的结论；
+* 每个球层按分支分组排列，不能混成一个多重集：3-戊基与 1,2-二甲基丙基
+  各层的键数完全相同，混在一起就分不开。
 
 **手性中心**：四价、全单键、四个配体两两 CIP 可区分的碳。环上碳的
 两个"环路径"天然作为两个配体参与比较（如 1,2-二甲基环丙烷的两个取代
@@ -21,20 +24,29 @@
   存在，恒算。
 
 **计数**：每个立体单元取 ± 两种符号，2^k 种组合用**带立体标注的规范形**
-去重：单元按"描述 + 符号"排序后拼在构造规范形后面。可互换单元的描述
-相同，交换它们的符号不改变字符串——这正是去重想要的。手性中心符号取反
-对应镜像（meso 构型即"符号全反后规范形不变"）；双键符号在镜像下不变。
+去重：把符号写到对应顶点上（手性中心写 R/S，双键两端写 Z/E），再求整个
+骨架的规范形。这样两个构型相同 ⟺ 存在保持全部标记的骨架自同构——联动
+的单元会一起交换，而不是各换各的。手性中心符号取反对应镜像（meso 构型
+即"符号全反后规范形不变"）；双键符号在镜像下不变。
 
 **2D 标注约定**（与 :mod:`isomer.layout` 的画布配合）：
 
 * R/S：优先级最低的配体（通常是隐式氢）视为朝向纸面后方；前三个配体
   按 CIP 序在画布上顺时针为 R、逆时针为 S。这是骨架式画法（隐氢在纸面
-  后）的标准约定。
+  后）的标准约定。坐标原样写进 SVG，而 SVG 的 y 轴**向下**，所以有向
+  面积为**正**才是看到的顺时针。
 * Z/E：两端优先级较高的取代基位于双键轴同侧为 Z。环内双键在凸多边形
   画法里恒为顺式，不再重复标注，其顺反体现在计数里。
 
-**已知局限**：累积二烯的轴手性、反式环辛烯的平面手性不在本模块范围
-（用户只要求 R/S 与 Z/E），文档中已说明。
+**已知局限**：
+
+* 累积二烯的轴手性、反式环辛烯的平面手性不在本模块范围（用户只要求
+  R/S 与 Z/E），文档中已说明；
+* 只识别四个配体**构造上**两两不同的中心。要靠别的中心的构型才能区分
+  的"假不对称"中心不计，所以 1,3-二甲基环丁烷、1,4-二甲基环己烷的
+  顺反异构体，以及 3,4,5-三甲基庚烷的两个 meso 体会少算；
+* 双环骨架的 2^k 种组合没有剔除小环上张力过大、实际不存在的桥头构型，
+  例如 2-甲基降冰片烷给出 8 种，实际只有 4 种。
 """
 
 from __future__ import annotations
@@ -46,39 +58,43 @@ from .canonical import canonical
 from .graph import MAX_VALENCE
 from .layout import BOND_LENGTH, _segments_cross, layout
 
-#: 隐式氢的 CIP 签名：低于任何碳配体（碳配体第一元素是到达键级 ≥ 1）
-H_KEY = (0,)
+#: 签名里的原子序数：碳（含复制碳）、氢、幻原子
+_CARBON, _HYDROGEN, _PHANTOM = 6, 1, 0
+
+#: 隐式氢的 CIP 签名：低于任何碳配体
+H_KEY = ((_HYDROGEN,),)
+
+#: 复制碳的 CIP 签名：碳原子，后继是三个幻原子
+_DUPLICATE_KEY = ((_CARBON,), (_PHANTOM,) * 3)
 
 
-def _fragment_signature(adjacency, start, parent):
-    """以 ``start`` 为根、父为 ``parent`` 的片段的 CIP 签名：逐球层键级多重集。
+def _ligand_key(adjacency, start, parent):
+    """从 ``parent`` 经单键到达的配体 ``start`` 的 CIP 签名。
 
-    球层内只需比较"到达键级"（所有原子都是碳；键级 2/3 相当于幻原子
-    复制）。同一球层的顶点先全部登记，再展开下一层——环上"同一层内部
-    互连"的边不会被误算到更深层。
+    返回逐球层的原子序数 ``((6,), (第 1 层), (第 2 层), ...)``，元组的
+    字典序就是 CIP 的优先顺序。环在回到路径上已有的原子时以复制碳收尾，
+    所以展开总会终止。
     """
-    layers = []
-    seen = {parent}
-    frontier = {start}
-    while frontier:
-        for node in frontier:
-            seen.add(node)
-        orders = []
-        nxt = set()
-        for node in frontier:
-            for neighbour, order in adjacency[node]:
-                if neighbour in seen:
-                    continue
-                orders.append(order)
-                nxt.add(neighbour)
-        layers.append(tuple(sorted(orders, reverse=True)))
-        frontier = nxt
-    return tuple(layers)
+    def expand(node, previous, path):
+        children = []
+        for neighbour, order in adjacency[node]:
+            if neighbour != previous:
+                children.append(
+                    _DUPLICATE_KEY if neighbour in path
+                    else expand(neighbour, node, path | {neighbour})
+                )
+            children.extend([_DUPLICATE_KEY] * (order - 1))
+        children.extend([H_KEY] * (MAX_VALENCE - 1 - len(children)))
+        children.sort(reverse=True)
+        layers = [(_CARBON,)]
+        for depth in range(max(len(child) for child in children)):
+            layers.append(tuple(
+                atom for child in children if depth < len(child)
+                for atom in child[depth]
+            ))
+        return tuple(layers)
 
-
-def _ligand_key(adjacency, start, parent, order):
-    """经键级 ``order`` 到达 ``start`` 的配体签名（含到达键级）。"""
-    return (order,) + _fragment_signature(adjacency, start, parent)
+    return expand(start, parent, frozenset((parent, start)))
 
 
 def stereocenters(skeleton):
@@ -98,7 +114,7 @@ def stereocenters(skeleton):
             if order != 1:
                 saturated = False
                 break
-            ligands.append((_ligand_key(adjacency, neighbour, center, 1),
+            ligands.append((_ligand_key(adjacency, neighbour, center),
                             neighbour))
         if not saturated:
             continue
@@ -112,8 +128,8 @@ def stereocenters(skeleton):
 
 def _end_substituents(adjacency, end, other):
     """双键 ``end`` 端除 ``other`` 外的两个取代基（CIP 降序），缺的补隐式氢。"""
-    subs = [(_ligand_key(adjacency, neighbour, end, order), neighbour)
-            for neighbour, order in adjacency[end] if neighbour != other]
+    subs = [(_ligand_key(adjacency, neighbour, end), neighbour)
+            for neighbour, _ in adjacency[end] if neighbour != other]
     for _ in range(2 - len(subs)):
         subs.append((H_KEY, None))
     subs.sort(key=lambda pair: pair[0], reverse=True)
@@ -160,40 +176,34 @@ def stereogenic_double_bonds(skeleton):
     return result
 
 
-def _unit_descriptions(skeleton):
-    """``[(描述, 类型), ...]``：每个立体单元的规范描述。
+def _stereo_units(skeleton):
+    """``[(顶点元组, 类型), ...]``：全部立体单元，先手性中心后双键。
 
-    描述只由单元的局部结构（配体签名多重集）组成：两个单元描述相同 ⟺
-    它们在构造的自同构下可互换——带立体标注的规范形靠这一点去重。
-    ``类型`` 是 ``"center"`` 或 ``"bond"``。
+    ``类型`` 是 ``"center"``（一个顶点）或 ``"bond"``（双键的两端）。
     """
-    units = []
-    for _, ligands in stereocenters(skeleton):
-        units.append((tuple(sig for sig, _ in ligands), "center"))
-    adjacency = skeleton.adjacency()
-    for u, v in stereogenic_double_bonds(skeleton):
-        subs_u = _end_substituents(adjacency, u, v)
-        subs_v = _end_substituents(adjacency, v, u)
-        desc = tuple(sorted((tuple(sig for sig, _ in subs_u),
-                             tuple(sig for sig, _ in subs_v))))
-        units.append((desc, "bond"))
+    units = [((center,), "center") for center, _ in stereocenters(skeleton)]
+    units.extend((bond, "bond") for bond in stereogenic_double_bonds(skeleton))
     return units
 
 
-def _annotated_key(skeleton, bits):
-    """构造规范形 + 各单元"描述:符号"的排序拼接。"""
-    units = _unit_descriptions(skeleton)
-    if not units:
-        return canonical(skeleton)
-    parts = sorted("{}:{}".format(desc, bit)
-                   for (desc, _), bit in zip(units, bits))
-    return canonical(skeleton) + "#" + ",".join(parts)
+def _annotated_key(skeleton, units, bits):
+    """把各单元的符号写到对应顶点上，再求整个骨架的规范形。"""
+    labels = {}
+    for (vertices, kind), bit in zip(units, bits):
+        mark = ("RS" if kind == "center" else "ZE")[0 if bit == 1 else 1]
+        for vertex in vertices:
+            labels[vertex] = mark
+    return canonical(skeleton, labels)
+
+
+def _mirror(units, bits):
+    return tuple(-bit if kind == "center" else bit
+                 for (_, kind), bit in zip(units, bits))
 
 
 def mirror_bits(skeleton, bits):
     """把构型符号向量镜面翻转：手性中心取反，双键顺反不变。"""
-    return tuple(-bit if kind == "center" else bit
-                 for (_, kind), bit in zip(_unit_descriptions(skeleton), bits))
+    return _mirror(_stereo_units(skeleton), bits)
 
 
 def stereoisomer_count(skeleton):
@@ -202,24 +212,22 @@ def stereoisomer_count(skeleton):
     全部 2^k 种符号组合经带立体标注的规范形去重后计数；k = 0 时为 1。
     同分异构的镜像对（对映体）计为两种，meso 构型只计一种。
     """
-    units = _unit_descriptions(skeleton)
-    seen = set()
-    for bits in product((1, -1), repeat=len(units)):
-        seen.add(_annotated_key(skeleton, bits))
-    return len(seen)
+    return len(stereoisomer_bits(skeleton))
 
 
 def is_meso_configuration(skeleton, bits):
     """该构型是否非手性：镜像的标注规范形与自身相同。"""
-    return _annotated_key(skeleton, mirror_bits(skeleton, bits)) == \
-        _annotated_key(skeleton, bits)
+    units = _stereo_units(skeleton)
+    return _annotated_key(skeleton, units, _mirror(units, bits)) == \
+        _annotated_key(skeleton, units, bits)
 
 
 def rs_labels(skeleton, positions):
     """给 2D 画布上的实现标 R/S：``{顶点: "R"/"S"}``。
 
     最低优先配体（通常是隐式氢）视为朝向纸面后方；前三个配体按 CIP 序
-    在画布上顺时针为 R、逆时针为 S。
+    在画布上顺时针为 R、逆时针为 S。``positions`` 是 SVG 坐标（y 轴向下），
+    所以有向面积为正对应看到的顺时针。
     """
     labels = {}
     for center, ligands in stereocenters(skeleton):
@@ -228,7 +236,7 @@ def rs_labels(skeleton, positions):
         p3 = positions[ligands[2][1]]
         area = ((p2[0] - p1[0]) * (p3[1] - p1[1])
                 - (p2[1] - p1[1]) * (p3[0] - p1[0]))
-        labels[center] = "R" if area < 0 else "S"
+        labels[center] = "R" if area > 0 else "S"
     return labels
 
 
@@ -262,12 +270,15 @@ def ze_labels(skeleton, positions):
 def stereoisomer_bits(skeleton):
     """全部两两不同的构型符号向量，按带立体标注规范形排序。
 
-    向量与 :func:`_unit_descriptions` 一一对应：手性中心 +1 表示 R、
+    向量与 :func:`_stereo_units` 一一对应：手性中心 +1 表示 R、
     -1 表示 S；双键 +1 表示 Z、-1 表示 E。构造无立体单元时返回 ``[()]``。
     """
+    units = _stereo_units(skeleton)
+    if not units:
+        return [()]
     unique = {}
-    for bits in product((1, -1), repeat=len(_unit_descriptions(skeleton))):
-        unique.setdefault(_annotated_key(skeleton, bits), bits)
+    for bits in product((1, -1), repeat=len(units)):
+        unique.setdefault(_annotated_key(skeleton, units, bits), bits)
     return [unique[key] for key in sorted(unique)]
 
 
@@ -346,12 +357,12 @@ def _bond_ze_bit(positions, adjacency, u, v):
 
 
 def _center_reading(positions, ligands, indices):
-    """按屏幕顺序读三个配体的手性：数学坐标（y 向上）顺时针（负面积）
-    为 R(+1)。"""
+    """按屏幕顺序读三个配体的手性：看到顺时针为 R(+1)。坐标是 SVG 坐标
+    （y 轴向下），顺时针对应有向面积为正。"""
     p = [positions[ligands[i][1]] for i in indices]
     area = ((p[1][0] - p[0][0]) * (p[2][1] - p[0][1])
             - (p[1][1] - p[0][1]) * (p[2][0] - p[0][0]))
-    return 1 if area < 0 else -1
+    return 1 if area > 0 else -1
 
 
 def _center_options(positions, center, ligands, desired):
@@ -562,7 +573,7 @@ def stereoisomer_draws(skeleton):
     ``label`` 按单元顺序拼接（如 ``(R,S)``、``(Z)``、``(R,E)``——未给
     原子编号，只按单元出现顺序区分），``meso`` 表示该构型与镜像相同。
     """
-    units = _unit_descriptions(skeleton)
+    units = _stereo_units(skeleton)
     result = []
     for bits in stereoisomer_bits(skeleton):
         label = ""
